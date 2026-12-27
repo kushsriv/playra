@@ -214,10 +214,9 @@ const seatsHtml = p => `<div class="seats">${Array.from({length:p.slots},(_,k)=>
   k<p.filled ? '<span class="seat"></span>' : '<button class="seat take" aria-label="Take this open seat" title="Take this seat"></button>').join('')}</div>`;
 const openSeats = p => Math.max(0, p.slots-p.filled);
 const plural = (n,w) => `${n} ${w}${n===1?'':'s'}`;
-/* XP is server-authoritative whenever a backend is configured: the client
-   asks award_xp() for the award and adopts whatever level/xp it hands back,
-   rather than keeping its own running total (which anyone could edit in
-   devtools). `key` makes an award one-shot — replays are no-ops server-side.
+/* Signed in, the database pays XP when it sees the deed and this only adopts
+   the totals it hands back, so call it once the deed is saved. Deeds it cannot
+   see, like opening a game page, pay guests only.
    Guest mode has no server to ask, so it keeps the original local maths. */
 function levelUp(){ window.Stage?.pass?.print(); toast(`Level ${S.level}`, 'Your gamer card is updated'); Sfx.lvl(); }
 function addXP(n, why, key){
@@ -230,8 +229,7 @@ function addXP(n, why, key){
   }
   const before = S.level;
   Backend.awardXp(n, why, key).then(row=>{
-    if(!row) return;              // rejected (cap, ban, replayed key) — stay quiet
-    if(row.xp === S.xp && row.level === S.level) return;  // already awarded
+    if(!row || (row.xp === S.xp && row.level === S.level)) return;  // nothing new was paid
     S.level = row.level; S.xp = row.xp; S.xpNeed = row.xp_need;
     toast(why, `+${n} XP`); Sfx.xp();
     if(S.level > before) levelUp();
@@ -247,9 +245,7 @@ function unlockAch(id, nm){
   if(S.achievements.has(id)) return;
   S.achievements.add(id);
   toast('Achievement unlocked', nm); renderAch();
-  // achievements are server-owned too; saveProfile no longer carries them
-  if(Backend.enabled && Backend.currentUser()) Backend.unlockAchievement(id);
-  else saveState();
+  if(!isSignedIn()) saveState();   // signed in, the database unlocks it on its own
 }
 
 /* ================= NAV ================= */
@@ -606,7 +602,7 @@ function renderTimeline(){
 setInterval(()=>{ if($('view-dash').classList.contains('on') && !document.hidden) renderTimeline(); }, 30000);
 function completeQuest(id){
   if(S.quests[id]) return; S.quests[id]=true;
-  const q=QUESTS.find(x=>x.id===id); renderQuests(); addXP(q.xp,`Goal done: ${q.name}`);
+  const q=QUESTS.find(x=>x.id===id); renderQuests(); addXP(q.xp,`Goal done: ${q.name}`,`quest:${id}`);
 }
 function renderTourMini(){
   const src = LIVE_TOURS.length ? LIVE_TOURS
@@ -710,8 +706,8 @@ function missionCard(m){
     <div class="m-goal">${esc(m.goal)}</div></div>
     <div class="m-desc">${esc(m.desc||'')}</div>
     <div class="foot"><span>Posted by ${esc(m.by||'a player')}</span><button class="btn sm ghost">Join mission</button></div></article>`);
-  c.querySelector('.btn').onclick=()=>{
-    if(m.id) Backend.acceptMission(m.id);
+  c.querySelector('.btn').onclick=async ()=>{
+    if(m.id) await Backend.acceptMission(m.id);
     addXP(XP_EVENTS.join, 'Joined a mission', m.id?`mission:${m.id}`:undefined);
     openRoom({game:m.game,title:m.goal,slots:4,filled:2});
   };
@@ -755,7 +751,7 @@ async function submitMission(){
   try{
     if(Backend.enabled && Backend.currentUser()){
       const res = await Backend.insertMission({ game:missionGameSel, goal, description:desc,
-                                                difficulty:missionDiffSel, authorName:S.name });
+                                                difficulty:missionDiffSel });
       if(res === 'rate_limited') return toast('Slow down','Wait a minute, then post again','err');
       if(res === 'blocked')      return toast('Blocked language','Keep it clean','err');
       if(!res)                   return toast('Could not post','Try again in a moment','err');
@@ -985,10 +981,9 @@ $('btnInvite').onclick=()=>swipe(1);
 $('btnUndo').onclick=()=>{ if(deckIdx && !swiping){ deckIdx--; renderDeck(); } };
 
 /* ================= SQUAD ROOM =================
-   Live posts (backend + signed in) get a real realtime room: presence
-   shows who's actually here, READY re-tracks your state to everyone,
-   and Discord handles are revealed only once the whole squad is ready —
-   that's the handoff. Demo posts keep the simulated flow. */
+   Live posts (backend + signed in) show the seats the database holds, and it
+   hands a Discord handle over only between two players who both pressed ready.
+   Demo posts keep the simulated flow. */
 let roomPost=null, roomTimer=null, roomIsLive=false, roomLocked=false;
 function memberCard(m, isSelf){
   const card = el(`<div class="rm ${m.ready?'ready':''}">${av(m.avatar, m.name)}
@@ -996,7 +991,7 @@ function memberCard(m, isSelf){
     <button class="rm-d" style="display:none"></button>
     <button class="rm-report" style="display:none">Report</button></div>`);
   card.querySelector('.rm-n').textContent = (m.name||'Player') + (isSelf?' (you)':'');
-  if(!isSelf && !String(m.key||'').startsWith('guest-')){
+  if(!isSelf){
     const rBtn = card.querySelector('.rm-report');
     rBtn.style.display='';
     rBtn.onclick=()=>openReportPicker(m.key, m.name||'Player', 'Reported from squad room');
@@ -1008,7 +1003,7 @@ function renderRoomMembers(members, selfKey){
   const allReady = members.length>=2 && members.every(m=>m.ready);
   members.forEach(m=>{
     const card = memberCard(m, m.key===selfKey);
-    if(allReady && m.discord){
+    if(m.discord){
       const d = card.querySelector('.rm-d');
       d.style.display=''; d.textContent='@'+m.discord;
       d.title='Click to copy';
@@ -1027,17 +1022,14 @@ function openRoom(p){
   roomLocked = false; roomPost = p;
   $('roomTitle').textContent=p.title;
   $('roomSub').textContent = roomIsLive
-    ? `${p.game}. Once everyone is ready, Discord handles unlock so you can connect.`
+    ? `${p.game}. Press ready to swap Discord handles with everyone else who has.`
     : `${p.game}. This is a sample room, the other players ready up on their own.`;
   $('readyBtn').disabled=false; $('readyBtn').textContent="I'm ready";
   openOv('roomOv'); Backend.track?.('squad_joined', {game:p.game, live:roomIsLive});
   addXP(XP_EVENTS.join,'Took a seat'); completeQuest('q1');
   if(roomIsLive){
     $('roomMembers').innerHTML='<div class="rm waiting"><div class="rm-n">Connecting</div></div>';
-    Backend.joinRoom(p.id, {name:S.name, avatar:S.avatar, discord:S.discord||''}, renderRoomMembers);
-    // Durable record of who actually squadded together. Realtime presence is
-    // ephemeral — this row is what later lets these two endorse each other.
-    Backend.joinSquadSession(p.id, S.name).then(()=>refreshSquadmates());
+    Backend.joinRoom(p.id, renderRoomMembers); refreshSquadmates();
   } else {
     const names=['Vex','Nyx','Draco', S.name];
     $('roomMembers').innerHTML = names.map((n,i)=>`<div class="rm ${i<2?'ready':''}" id="rm-${i}">
@@ -1050,10 +1042,14 @@ function openRoom(p){
     $('roomCd').textContent=`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
     if(!s) clearInterval(roomTimer); },1000);
 }
-$('readyBtn').onclick=()=>{
+$('readyBtn').onclick=async ()=>{
   $('readyBtn').disabled=true; $('readyBtn').textContent='Ready'; Sfx.ready();
+  if(roomIsLive && !await Backend.setRoomReady(roomPost.id)){
+    $('readyBtn').disabled=false; $('readyBtn').textContent="I'm ready";
+    return toast('Could not ready up','Try again in a moment','err');
+  }
   completeQuest('q3');
-  if(roomIsLive){ Backend.setRoomReady(); return; }
+  if(roomIsLive) return;
   const ready = id => { const m=$(id); m.classList.add('ready'); m.querySelector('.rm-s').textContent='Ready'; Sfx.ready(); };
   const mine = roomPost;
   ready('rm-3');
@@ -1074,7 +1070,7 @@ function closeRoom(){
   // sample posts: leaving before lock gives the seat back
   if(roomPost && !roomIsLive && !roomLocked && LFG.includes(roomPost)){ roomPost.filled--; renderLfg(); }
   roomPost=null;
-  Backend.leaveRoom && Backend.leaveRoom(); closeOv('roomOv'); }
+  if(roomIsLive) Backend.leaveRoom(); roomIsLive=false; closeOv('roomOv'); }
 
 /* ================= POST MODAL ================= */
 let postGameSel='Valorant', postExpSel='15 min';
@@ -1106,7 +1102,7 @@ $('postSend').onclick=async ()=>{
   $('postGoal').value=''; closeOv('postOv'); go('lfg');
   if(Backend.enabled && Backend.currentUser()){
     postSending=true; $('postSend').disabled=true;
-    const saved = await Backend.insertLfgPost({game:postGameSel,title:goal,tags:['Mic required'],slots:5,filled:1,mins,authorName:S.name});
+    const saved = await Backend.insertLfgPost({game:postGameSel,title:goal,tags:['Mic required'],slots:5,mins});
     postSending=false; $('postSend').disabled=false;
     if(saved==='rate_limited'){ toast('Slow down','Too many posts, wait a minute and try again','err'); return; }
     if(saved==='blocked'){ toast('Post blocked','The server rejected this title','err'); return; }
@@ -1179,7 +1175,7 @@ function onboardOpen(edit=false){
   $('obDiscord').classList.toggle('verified', S.discordVerified);
   $('obDiscordNote').textContent = S.discordVerified
     ? '(verified by your Discord sign-in)'
-    : '(your squad sees it once everyone is ready)';
+    : '(only squadmates who are ready too will see it)';
   $('avPick').innerHTML='';
   OB.avatars.forEach(a=>{
     const d=el(`<button class="av ${a===S.avatar?'sel':''}" aria-label="${AVATARS[a][1]}" aria-pressed="${a===S.avatar}">${avInner(a)}</button>`);
@@ -1283,7 +1279,8 @@ $('signOutBtn').onclick=doSignOut;
 $('topSignOutBtn').onclick=doSignOut;
 function extractDiscordHandle(user){
   const m = user?.user_metadata || {};
-  const handle = m.custom_claims?.global_name || m.full_name || m.preferred_username || m.name || m.user_name;
+  // the username people can add, not global_name, which is only a display name
+  const handle = m.full_name || m.preferred_username || m.name || m.user_name;
   return handle ? String(handle).trim().replace(/^@/,'').slice(0,37) : '';
 }
 function applyProfileRow(row){
@@ -1352,7 +1349,7 @@ async function initApp(){
       $('presenceBadge').style.display='inline-flex';
       $('presenceCount').textContent = count;
     });
-    Backend.fetchProfiles(user ? user.id : null).then(profiles=>{
+    Backend.fetchProfiles().then(profiles=>{
       REAL_PROFILES = profiles;
       DECK = profiles.length ? profiles.map(profileToSwipeCard) : SWIPES;
       deckIdx = 0;

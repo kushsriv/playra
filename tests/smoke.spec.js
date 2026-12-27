@@ -215,3 +215,33 @@ test('the 3D stage draws the hero, the wall and the card under the pointer', asy
   await expect(page.locator('#lfgList .row').first()).toHaveClass(/live/, { timeout: 25000 });
   expect(errors).toEqual([]);
 });
+
+test('a live squad room shows what the database says, and nothing personal is sent', async ({ page }) => {
+  const me = '00000000-0000-0000-0000-00000000000a';
+  await page.route('**/supabase.min.js', r => r.fulfill({ contentType: 'text/javascript', body: `
+    window.calls = []; let ready = false;
+    const row = { id:'${me}', name:'Ann', avatar:'', games:['CS2'], langs:[], styles:[], goals:[], level:1, xp:0, xp_need:100, onboarded:true, discord_handle:'ann_real', age_bracket:'18_plus' };
+    const post = { id:'p1', user_id:'x', author_name:'Bob', game:'CS2', title:'Live lobby', tags:[], slots:5, filled:2, expires_at:new Date(Date.now()+9e5).toISOString() };
+    const rpc = { join_lfg:()=>[post], find_players:()=>[], award_xp:()=>row, set_ready:()=>{ ready = true; },
+      squad_room:()=>({ session:'s1', members:[{ key:'${me}', name:'Ann', ready, discord: ready ? 'ann_real' : null }, { key:'b', name:'Bob', ready:true, discord: ready ? 'bob_real' : null }] }) };
+    const query = (table, data) => new Proxy({}, { get:(_, k) => k === 'then' ? (ok => ok({ data, error:null }))
+      : (...a) => { calls.push([table, k, ...a]); return query(table, k === 'maybeSingle' ? row : data); } });
+    const channel = { on:()=>channel, subscribe:cb=>{ cb && cb('SUBSCRIBED'); return channel; }, track(){}, presenceState:()=>({}) };
+    window.supabase = { createClient:()=>({
+      auth:{ getSession:async()=>({ data:{ session:{ user:{ id:'${me}', user_metadata:{ full_name:'ann_real' } } } } }), onAuthStateChange(){} },
+      from:t=>query(t, t === 'lfg_posts' ? [post] : []), channel:()=>channel, removeChannel(){},
+      rpc:async(n, a)=>{ calls.push([n, a]); return { data: rpc[n]?.() ?? null, error:null }; } }) };` }));
+  await page.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "window.PLAYRA_CONFIG={SUPABASE_URL:'http://x',SUPABASE_ANON_KEY:'x'}" }));
+  await page.goto('/index.html');
+  await page.waitForFunction(() => LFG.some(p => p.id === 'p1'));
+  await page.evaluate(() => { enterApp(); joinSquad(LFG.find(p => p.id === 'p1')); });
+  await expect(page.locator('#roomMembers .rm')).toHaveCount(2);
+  await expect(page.locator('.rm-d:visible')).toHaveCount(0);
+  await page.click('#readyBtn');
+  await page.evaluate(() => Backend.saveProfile(S));
+  await page.evaluate(() => Backend.joinRoom('p1', renderRoomMembers));   // what a realtime event triggers: look again
+  await expect(page.locator('.rm-d:visible')).toHaveText(['@ann_real', '@bob_real']);
+  const calls = await page.evaluate(() => JSON.stringify(calls));
+  expect(calls).toContain('set_ready');
+  expect(calls).not.toContain('ann_real');   // the browser never sends a handle for the database to believe
+});

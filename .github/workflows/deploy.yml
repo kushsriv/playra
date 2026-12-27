@@ -45,6 +45,22 @@ jobs:
             SUPABASE_ANON_KEY: '${SUPABASE_ANON_KEY}'
           };
           EOF
+      # A database that says it is older than the site would break squad rooms, so
+      # keep the old site up. One that cannot be reached at all is no reason to.
+      - name: Check the database is up to date
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          [ -n "$SUPABASE_URL" ] || exit 0   # guest mode, no database
+          code=$(curl -s -o version.txt -w '%{http_code}' --max-time 20 -X POST \
+            -H "apikey: $SUPABASE_ANON_KEY" "$SUPABASE_URL/rest/v1/rpc/schema_version" || true)
+          version=$(cat version.txt 2>/dev/null || true); rm -f version.txt
+          if [ "$code" = 404 ] || { [ "$code" = 200 ] && [ "$version" != 2 ]; }; then
+            echo "::error::The database is out of date. Paste supabase/schema.sql into the Supabase SQL Editor, run it, then re-run this job."
+            exit 1
+          fi
+          [ "$code" = 200 ] || echo "::warning::Could not check the database (HTTP $code). If the Supabase project is paused, restore it."
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -56,10 +56,8 @@ const Backend = (() => {
     }catch(e){ console.warn('[backend] loadProfile failed', e); return null; }
   }
 
-  // level/xp/xp_need/achievements are deliberately NOT sent: they are
-  // server-owned now (guard_profile_progression rejects client writes to
-  // them, and award_xp/unlock_achievement are the only way they move).
-  // Sending them here would make every profile save throw.
+  // level, xp, achievements and the Discord handle are deliberately NOT sent:
+  // the database owns them, and rejects or overwrites whatever a client says.
   async function saveProfile(state){
     if(!enabled) return false;
     const user = currentUser();
@@ -69,7 +67,7 @@ const Backend = (() => {
         id: user.id, name: state.name, avatar: state.avatar, games: state.games,
         langs: state.langs, styles: state.styles, goals: state.goals,
         quests: state.quests, mood_idx: state.moodIdx || 0,
-        onboarded: !!state.onboarded, discord_handle: state.discord || '',
+        onboarded: !!state.onboarded,
         age_bracket: state.ageBracket || null,
         terms_version: state.termsVersion || '',
         terms_accepted_at: state.termsVersion ? new Date().toISOString() : null,
@@ -80,9 +78,9 @@ const Backend = (() => {
     }catch(e){ console.warn('[backend] saveProfile failed', e); return false; }
   }
 
-  /* ---- progression (server-authoritative) ----
-     Both return the updated profile row so the client can adopt the
-     server's numbers rather than keeping its own running total. */
+  /* ---- progression ----
+     The database pays XP when it sees the deed; this only fetches the new
+     totals, so call it after the deed has been saved. */
   async function awardXp(amount, reason, eventKey){
     if(!enabled || !currentUser()) return null;
     try{
@@ -92,28 +90,6 @@ const Backend = (() => {
       if(error) throw error;
       return Array.isArray(data) ? data[0] : data;
     }catch(e){ console.warn('[backend] awardXp failed', e); return null; }
-  }
-
-  async function unlockAchievement(ach){
-    if(!enabled || !currentUser()) return null;
-    try{
-      const { data, error } = await client.rpc('unlock_achievement', { p_ach: ach });
-      if(error) throw error;
-      return Array.isArray(data) ? data[0] : data;
-    }catch(e){ console.warn('[backend] unlockAchievement failed', e); return null; }
-  }
-
-  /* ---- squad sessions ----
-     A durable record of who actually played together. This is what the
-     endorsement gate checks, so it has to be written when a room is joined,
-     not when someone clicks "endorse". */
-  async function joinSquadSession(postId, name){
-    if(!enabled || !currentUser()) return null;
-    try{
-      const { data, error } = await client.rpc('join_squad_session', { p_post_id: postId, p_name: name || '' });
-      if(error) throw error;
-      return data || null;
-    }catch(e){ console.warn('[backend] joinSquadSession failed', e); return null; }
   }
 
   async function fetchSquadmateIds(){
@@ -144,13 +120,13 @@ const Backend = (() => {
       return (data||[]).map(rowToMission);
     }catch(e){ console.warn('[backend] fetchMissions failed', e); return []; }
   }
-  async function insertMission({ game, goal, description, difficulty, authorName }){
+  async function insertMission({ game, goal, description, difficulty }){
     if(!enabled) return null;
     const user = currentUser();
     if(!user) return null;
     try{
       const { data, error } = await client.from('missions')
-        .insert({ user_id:user.id, author_name:authorName, game, goal,
+        .insert({ user_id:user.id, game, goal,
                   description:description||'', difficulty:difficulty||3 })
         .select().single();
       if(error) throw error;
@@ -334,14 +310,14 @@ const Backend = (() => {
     return null;
   }
 
-  async function insertLfgPost({ game, title, tags, slots, filled, mins, authorName }){
+  async function insertLfgPost({ game, title, tags, slots, mins }){
     if(!enabled) return null;
     const user = currentUser();
     if(!user) return null;
     try{
       const expires_at = new Date(Date.now() + mins*60000).toISOString();
       const { data, error } = await client.from('lfg_posts')
-        .insert({ user_id: user.id, author_name: authorName, game, title, tags, slots, filled, expires_at })
+        .insert({ user_id: user.id, game, title, tags, slots, expires_at })
         .select().single();
       if(error) throw error;
       return rowToPost(data);
@@ -385,12 +361,10 @@ const Backend = (() => {
     }catch(e){ console.warn('[backend] joinLfgPost failed', e); return null; }
   }
 
-  async function fetchProfiles(excludeId, limit=20){
+  async function fetchProfiles(){
     if(!enabled) return [];
     try{
-      let q = client.from('profiles').select('*').eq('onboarded', true).order('updated_at', { ascending: false }).limit(limit);
-      if(excludeId) q = q.neq('id', excludeId);
-      const { data, error } = await q;
+      const { data, error } = await client.rpc('find_players');
       if(error) throw error;
       return data || [];
     }catch(e){ console.warn('[backend] fetchProfiles failed', e); return []; }
@@ -418,35 +392,41 @@ const Backend = (() => {
     }catch(e){ console.warn('[backend] insertEndorsement failed', e); return false; }
   }
 
-  /* ---- squad rooms: one realtime channel per LFG post ----
-     Presence carries each member's {name, avatar, discord, ready}; pressing
-     READY re-tracks with ready:true and every client re-renders on sync. */
+  /* ---- squad rooms ----
+     Who sits here, who is ready and which handles you may see all come from
+     squad_room(). Realtime only says "look again", so a forged message can at
+     most cause one more look. */
   let roomChannel = null;
-  let roomSelf = null;
-  function joinRoom(postId, member, onSync){
-    if(!enabled) return false;
+  let roomPost = null;
+  async function joinRoom(postId, onSync){
     leaveRoom();
-    const user = currentUser();
-    const key = user ? user.id : `guest-${Math.random().toString(36).slice(2)}`;
-    roomSelf = { key, ...member, ready:false };
-    roomChannel = client.channel(`room-${postId}`, { config: { presence: { key } } });
-    roomChannel.on('presence', { event: 'sync' }, () => {
-      const state = roomChannel.presenceState();
-      const members = Object.entries(state).map(([k, metas]) => ({ key:k, ...metas[0] }));
-      onSync(members, key);
-    });
-    roomChannel.subscribe(status => {
-      if(status === 'SUBSCRIBED') roomChannel.track(roomSelf);
-    });
-    return true;
+    roomPost = postId;
+    const look = async () => {
+      const { data, error } = await client.rpc('squad_room', { p_post: postId });
+      if(error) console.warn('[backend] squad_room failed', error);
+      if(data && roomPost === postId) onSync(data.members, currentUser()?.id);
+      return data;
+    };
+    const room = await look();
+    if(!room || roomPost !== postId) return;
+    const on = (table, filter) => [{ event:'UPDATE', schema:'public', table, filter }, look];
+    roomChannel = client.channel(`room-${postId}`)
+      .on('postgres_changes', ...on('lfg_posts', `id=eq.${postId}`))               // a seat taken or given back
+      .on('postgres_changes', ...on('squad_members', `session_id=eq.${room.session}`))   // someone is ready
+      .subscribe(status => { if(status === 'SUBSCRIBED') look(); });
   }
-  function setRoomReady(){
-    if(!roomChannel || !roomSelf) return;
-    roomSelf.ready = true;
-    roomChannel.track(roomSelf);
+  async function setRoomReady(postId){
+    try{
+      const { error } = await client.rpc('set_ready', { p_post: postId });
+      if(error) throw error;
+      return true;
+    }catch(e){ console.warn('[backend] setRoomReady failed', e); return false; }
   }
+  // the database keeps your seat if you had pressed ready
   function leaveRoom(){
-    if(roomChannel){ try{ roomChannel.unsubscribe(); }catch(e){} roomChannel=null; roomSelf=null; }
+    if(roomChannel) client.removeChannel(roomChannel);
+    if(roomPost) client.rpc('leave_squad', { p_post: roomPost }).then(()=>{}, ()=>{});
+    roomChannel = roomPost = null;
   }
 
   /* Presence is sharded across PRESENCE_SHARDS channels rather than putting
@@ -514,8 +494,7 @@ const Backend = (() => {
     loadProfile, saveProfile, fetchLfgPosts, insertLfgPost, subscribeLfg, joinLfgPost, joinPresence,
     fetchProfiles, fetchEndorsementCounts, insertEndorsement, insertReport,
     joinRoom, setRoomReady, leaveRoom,
-    awardXp, unlockAchievement,
-    joinSquadSession, fetchSquadmateIds,
+    awardXp, fetchSquadmateIds,
     fetchMissions, insertMission, acceptMission, subscribeMissions,
     fetchTournaments, registerTournament, createTournament,
     fetchBlocks, blockUser, unblockUser,
