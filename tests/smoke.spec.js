@@ -184,3 +184,18 @@ test('a name claimed on the pass carries into onboarding', async ({ page }) => {
   await page.locator('#ldClaim').click();
   await expect(page.locator('#obName')).toHaveValue('Ace');
 });
+
+test('every game has a credited photo, a distance map and its own colour', async ({ page, request }) => {
+  await page.goto('/');
+  const games = await page.evaluate(() => GAMES.map(g => ({ n: g.n, art: g.art, tint: g.tint })));
+  const credits = await (await request.get('/assets/photos/CREDITS.txt')).text();
+  for (const g of games) {
+    expect(credits).toContain(`${g.art}.webp`);
+    for (const f of [g.art, `${g.art}-depth`]) expect((await request.get(`/assets/photos/${f}.webp`)).ok()).toBe(true);
+  }
+  expect(new Set(games.map(g => g.tint)).size).toBe(games.length);
+  await page.evaluate(() => { S.onboarded = true; enterApp(); go('lfg'); });
+  await page.locator('#lfgList .row').first().hover();
+  const { game, glow } = await page.evaluate(() => ({ game: document.querySelector('#lfgList .row').style.getPropertyValue('--tint'), glow: document.documentElement.style.getPropertyValue('--glow') }));
+  expect(glow).toBe(game);
+});

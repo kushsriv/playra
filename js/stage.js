@@ -21,13 +21,15 @@ const textures = new Map();
 function tex(url, srgb) {
   const key = url + (srgb ? '#' : '');
   if (!textures.has(key)) {
-    const t = loader.load(url);
+    // decode and upload in quiet moments, not in the frame that first needs the picture
+    const t = loader.load(url, t => t.image.decode().catch(() => {}).then(() => (window.requestIdleCallback || setTimeout)(() => gl.initTexture(t))));
     if (srgb) t.colorSpace = T.SRGBColorSpace;
     t.generateMipmaps = !!srgb; t.minFilter = srgb ? T.LinearMipmapLinearFilter : T.LinearFilter;
     textures.set(key, t);
   }
   return textures.get(key);
 }
+const tintOf = art => GAMES.find(g => g.art === art).tint;
 const url = n => `assets/photos/${n}.webp`;
 
 /* ---------- a photograph you can move through ---------- */
@@ -57,11 +59,11 @@ function photoMaterial(name) {
       map: { value: tex(url(name)) }, dep: { value: tex(url(name + '-depth')) },
       res: { value: new T.Vector2(1, 1) }, pos: { value: new T.Vector2(.5, .5) }, focus: { value: new T.Vector2(.5, .5) },
       off: { value: new T.Vector2() }, ptr: { value: new T.Vector2(.7, .5) },
-      dolly: { value: 0 }, base: { value: 0 }, time: { value: 0 }, haze: { value: .3 }, lamp: { value: 0 }, sat: { value: 1 }, gain: { value: 1 }, reveal: { value: 1 }
+      dolly: { value: 0 }, base: { value: 0 }, time: { value: 0 }, haze: { value: .3 }, lamp: { value: 0 }, sat: { value: 1.12 }, gain: { value: 1 }, bloom: { value: .55 }, tint: { value: new T.Color(0xffffff) }, reveal: { value: 1 }
     },
     vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader: `precision highp float;varying vec2 vUv;
-      uniform sampler2D map,dep;uniform vec2 res,pos,focus,off,ptr;uniform float dolly,base,time,haze,lamp,sat,gain,reveal;
+      uniform sampler2D map,dep;uniform vec2 res,pos,focus,off,ptr;uniform float dolly,base,time,haze,lamp,sat,gain,bloom,reveal;uniform vec3 tint;
       ${NOISE}${MARCH}
       void main(){
         vec2 img=vec2(textureSize(map,0));
@@ -81,11 +83,15 @@ function photoMaterial(name) {
         vec3 n=normalize(vec3(-dx*7.,-dy*7.,1.));
         vec3 L=vec3((ptr-vUv)*vec2(res.x/res.y,1.),.32-h.z*.22);
         float a=dot(L,L);
-        c+=(c*1.5+vec3(.018,.02,.024))*lamp*max(dot(n,normalize(L)),0.)*exp(-a*5.);
+        c+=(c*1.5+vec3(.02))*mix(vec3(1.),tint*1.5,.65)*lamp*(1.-.75*smoothstep(.3,.9,l))*max(dot(n,normalize(L)),0.)*exp(-a*5.);
         // haze hangs between the near and far parts of the room
         float f=fbm(h.xy*vec2(5.,3.)+vec2(time*.05,time*.018)+h.z*2.);
         c+=haze*smoothstep(.75,0.,h.z)*f*f*(vec3(.10,.115,.14)+c*.5);
+        // bright lights spill into the air around them, in their own colour
+        vec3 b=texture2D(map,h.xy,5.).rgb;c+=b*b*bloom*max(0.,1.-l*1.3);
         c*=gain;
+        // roll highlights off like film, so screens and lamps keep their detail and hue
+        float pk=max(c.r,max(c.g,c.b));if(pk>.62)c*=(.62+.38*(1.-exp((.62-pk)/.55)))/pk;
         c+=(hash(gl_FragCoord.xy+fract(time)*61.)-.5)*.028;
         float al=reveal>=1.?1.:smoothstep(1.-reveal*1.25-.12,1.-reveal*1.25+.12,h.z);
         gl_FragColor=vec4(c,1.)*al;
@@ -100,7 +106,11 @@ function drawPhoto(mat) { quad.material = mat; gl.render(flatScene, flatCam); }
 
 /* ---------- view manager ---------- */
 const views = [];
-let quality = Math.min(devicePixelRatio || 1, 1.5);
+let quality = Math.min(devicePixelRatio || 1, 1.5), busy = 0, skip = false;
+const MAX_PIXELS = 1.8e6;    // a large monitor gets a slightly softer picture instead of a slower one
+const stir = (ms = 1500) => { busy = Math.max(busy, performance.now() + ms); };
+['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(n => addEventListener(n, () => stir(), { passive: true }));
+addEventListener('scroll', () => stir(), { passive: true, capture: true });
 const pointer = { x: innerWidth * .7, y: innerHeight * .4, sx: innerWidth * .7, sy: innerHeight * .4 };
 addEventListener('pointermove', e => { pointer.x = e.clientX; pointer.y = e.clientY; }, { passive: true });
 
@@ -117,20 +127,24 @@ function addView(host, make) {
 }
 const ready = m => m.uniforms.map.value.image && m.uniforms.dep.value.image;
 
-let last = 0, slow = 0;
+let last = 0, slow = 0, began = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   if (document.hidden) { last = now; return; }
+  // nobody is touching anything: half the frames are enough for drifting haze
+  const idle = now > busy;
+  if (idle && (skip = !skip)) return;
+  began ||= now;
   const raw = now - last, dt = Math.min(raw / 1000, .05), t = now / 1000; last = now;
   // machines that cannot keep up get a softer picture before they get a slow one
-  slow = lerp(slow, raw, .05);
+  if (!idle && now - began > 3000) slow = lerp(slow, raw, .05);
   if (slow > 26 && quality > .6) { quality *= .8; slow = 16; }
   pointer.sx = lerp(pointer.sx, pointer.x, 1 - Math.exp(-dt * 5)); pointer.sy = lerp(pointer.sy, pointer.y, 1 - Math.exp(-dt * 5));
   for (const v of views) {
     if (!v.on || !v.host.offsetParent && getComputedStyle(v.host).position !== 'fixed') continue;
     const box = v.canvas.getBoundingClientRect();
-    if (box.width < 2 || box.height < 2) continue;
-    const w = Math.round(box.width * quality), h = Math.round(box.height * quality);
+    if (box.width < 2 || box.height < 2 || box.bottom < -80 || box.top > innerHeight + 80) continue;
+    const k = Math.min(quality, Math.sqrt(MAX_PIXELS / (box.width * box.height))), w = Math.round(box.width * k), h = Math.round(box.height * k);
     if (v.canvas.width !== w || v.canvas.height !== h) { v.canvas.width = w; v.canvas.height = h; }
     const size = gl.getSize(new T.Vector2());
     if (size.x < w || size.y < h) gl.setSize(Math.max(size.x, w), Math.max(size.y, h), false);
@@ -156,13 +170,13 @@ const scroller = byId('landing');
 let diving = 0, dive = 0;
 const heroView = addView(document.querySelector('.hero-photo'), v => {
   const m = photoMaterial('arena'), u = m.uniforms;
-  u.focus.value.set(.66, .47); u.haze.value = .5; u.lamp.value = 1.3; u.gain.value = .95;
+  u.focus.value.set(.62, .55); u.haze.value = .6; u.lamp.value = 1.4; u.tint.value.set(0xff4655);
   return { draw(dt, t) {
     if (!ready(m)) return false;
     dive = diving ? Math.min(1, dive + dt / .85) : 0;
     const s = clamp(scroller.scrollTop / innerHeight);
     lean(v, m, t, .05, .03);
-    u.pos.value.set(v.w > v.h ? .5 : .3, .5);
+    u.pos.value.set(v.w > v.h ? .5 : .78, .5);
     u.dolly.value = lerp(u.dolly.value, .05 + s * .42, 1 - Math.exp(-dt * 8)) ;
     if (dive) u.dolly.value = .05 + .93 * dive * dive;
     drawPhoto(m);
@@ -189,7 +203,7 @@ if (aisle && gl) {
 }
 addView(document.querySelector('.aisle-photo'), v => {
   const m = photoMaterial('aisle'), u = m.uniforms;
-  u.focus.value.set(.485, .5); u.base.value = .4; u.haze.value = .35; u.sat.value = .42; u.gain.value = .86; u.lamp.value = .5;
+  u.focus.value.set(.485, .5); u.base.value = .4; u.haze.value = .45; u.gain.value = .84; u.lamp.value = .6;
   return { draw(dt, t) {
     if (!ready(m)) return false;
     aisleAt = lerp(aisleAt, aisleProgress(), 1 - Math.exp(-dt * 6));
@@ -230,7 +244,7 @@ function makeWall(host, onPick) {
           off=-vV.xy/max(vV.z,.3)*.11;
           vec3 h=march((vUv-.5)*r*.84+.5,.5);
           vec3 c=texture2D(map,clamp(h.xy,0.,1.)).rgb;float l=dot(c,vec3(.3,.59,.11));
-          c=mix(vec3(l)*.42,c*1.06,.25+.75*on);
+          c=mix(vec3(l)*.5,c*1.15,.6+.4*on);c=mix(c*.62,c,.35+.65*on);vec3 g=texture2D(map,h.xy,5.).rgb;c+=g*g*.45*on;
           float rim=smoothstep(-.007,-.002,edge);c+=rim*(.1+.16*on);
           if(flip>.5){a*=smoothstep(.62,0.,vUv.y)*.32;c=mix(c,texture2D(map,h.xy,4.).rgb,.6);}
           gl_FragColor=vec4(c,a);
@@ -265,7 +279,7 @@ function makeWall(host, onPick) {
     w.rot = lerp(w.rot, w.target, 1 - Math.exp(-dt * (w.drag ? 22 : 9)));
     ring.rotation.y = w.rot;
     const i = wrap(Math.round(w.rot / step));
-    if (i !== w.index) { w.index = i; window.Sfx?.detent?.(); label(); }
+    if (i !== w.index) { w.index = i; window.Sfx?.detent?.(i); label(); }
     const portrait = view.w / view.h, [px, py] = local(view);
     cam.aspect = portrait; cam.fov = portrait > 2.2 ? 37 : portrait > 1.4 ? 46 : portrait > .9 ? 60 : 74;
     const speed = clamp(Math.abs(w.target - w.rot) * 2);
@@ -297,7 +311,7 @@ function makeWall(host, onPick) {
     if (e.key === 'ArrowRight') { w.by(1); e.preventDefault(); e.stopPropagation(); }
     if (e.key === 'Enter' && e.target === host) onPick(GAMES_3D[w.index]);
   });
-  host.classList.add('live'); label();
+  host.classList.add('live'); label(); gl.compileAsync(scene, cam);
   return w;
 }
 
@@ -355,7 +369,7 @@ function makePass(host, read) {
 
   // woven strap
   const sc = document.createElement('canvas'); sc.width = 128; sc.height = 1024; const sx = sc.getContext('2d');
-  sx.fillStyle = '#c93a33'; sx.fillRect(0, 0, 128, 1024);
+  sx.fillStyle = '#e03a35'; sx.fillRect(0, 0, 128, 1024);
   for (let y = 0; y < 1024; y += 4) { sx.fillStyle = y % 8 ? 'rgba(0,0,0,.16)' : 'rgba(255,255,255,.07)'; sx.fillRect(0, y, 128, 2); }
   sx.fillStyle = 'rgba(0,0,0,.3)'; sx.fillRect(0, 0, 8, 1024); sx.fillRect(120, 0, 8, 1024);
   sx.save(); sx.translate(64, 512); sx.rotate(-Math.PI / 2); sx.fillStyle = '#fff'; sx.font = '700 58px Archivo,sans-serif'; sx.textAlign = 'center'; sx.textBaseline = 'middle'; sx.fillText('PLAYRA', -256, 4); sx.fillText('PLAYRA', 256, 4); sx.restore();
@@ -452,14 +466,14 @@ function makePass(host, read) {
     for (let i = 0; i < 5; i++) {
       const px = pad + i * (sw + gap), full = i < d.filled;
       both(q => { seatPath(q, px, sy, sw, sh); if (full) { q.fillStyle = q === r ? 'rgb(0,46,255)' : '#dcdee4'; q.fill(); }
-        else { q.lineWidth = 10; q.strokeStyle = q === r ? 'rgb(0,60,120)' : '#f4524a'; q.stroke(); } });
+        else { q.lineWidth = 10; q.strokeStyle = q === r ? 'rgb(0,60,120)' : '#ff4a45'; q.stroke(); } });
     }
     b.fillStyle = '#17181c'; b.fillRect(0, 0, W, Hh); wide(b);
-    for (let row = 0; row < 11; row++) for (let i = 0; i < 6; i++) { seatPath(b, 74 + i * 150, 300 + row * 112, 84, 84); if (row === 6 && i === 3) { b.lineWidth = 7; b.strokeStyle = '#f4524a'; b.stroke(); } else { b.fillStyle = '#24262b'; b.fill(); } }
+    for (let row = 0; row < 11; row++) for (let i = 0; i < 6; i++) { seatPath(b, 74 + i * 150, 300 + row * 112, 84, 84); if (row === 6 && i === 3) { b.lineWidth = 7; b.strokeStyle = '#ff4a45'; b.stroke(); } else { b.fillStyle = '#24262b'; b.fill(); } }
     b.fillStyle = '#ededf0'; b.font = '700 46px Archivo,sans-serif'; b.fillText('PLAYRA', pad, 210);
     ft.needsUpdate = rt.needsUpdate = bt.needsUpdate = true;
   } };
-  pass.print();
+  pass.print(); gl.compileAsync(scene, cam);
   return pass;
 }
 
@@ -478,8 +492,27 @@ function makeLobby(host) {
       if (k >= 1) { cur = next; next = null; }
     }
   } }));
-  return v && { show(art) { const m = get(art); m.uniforms.lamp.value = .3; m.uniforms.haze.value = .4; m.uniforms.gain.value = .82;
+  return v && { show(art) { const m = get(art); m.uniforms.lamp.value = .7; m.uniforms.haze.value = .4; m.uniforms.tint.value.set(tintOf(art));
     if (!cur) cur = m; else if ((next || cur) !== m) { if (next) cur = next; next = cur === m ? null : m; k = 0; } } };
+}
+
+/* ---------- cards: the one you point at opens up into depth ---------- */
+function makePeek() {
+  const pool = {}; let m = null;
+  const v = addView(document.createElement('div'), view => ({ draw(dt, t) {
+    if (!m || !ready(m)) return false;
+    lean(view, m, t, .1, .07); m.uniforms.dolly.value = lerp(m.uniforms.dolly.value, .14, 1 - Math.exp(-dt * 3)); drawPhoto(m);
+  } }));
+  if (!v) return null;
+  v.canvas.classList.add('peek');
+  const show = card => {
+    const pic = card?.querySelector('.thumb,.tour-bg,.m-pic img,.swipe-pic'), art = pic?.src.match(/photos\/(\w+)\.webp/)?.[1];
+    if (!art || pic.parentElement === v.host && v.on) return;
+    v.host.classList.remove('live'); v.host = pic.parentElement; v.painted = false; v.on = true; pic.after(v.canvas);
+    m = pool[art] ||= photoMaterial(art); m.uniforms.dolly.value = 0; m.uniforms.lamp.value = .8; m.uniforms.tint.value.set(tintOf(art));
+  };
+  document.addEventListener('pointerover', e => { if (e.pointerType !== 'touch') show(e.target.closest?.('.cards .row,.tour,.mission-card,.swipe-card:not([aria-hidden])')); });
+  return show;
 }
 
 /* ---------- squad locked: a run down the aisle ---------- */
@@ -490,8 +523,8 @@ function makeRush(host) {
     at = Math.min(1, at + dt / 2.6); lean(view, m, t, .03, .02);
     u.dolly.value = .7 * (1 - Math.pow(1 - at, 3)); drawPhoto(m);
   } }));
-  if (u) { u.focus.value.set(.485, .5); u.base.value = .4; u.sat.value = .42; u.haze.value = .5; }
-  return v && { go() { at = 0; } };
+  if (u) { u.focus.value.set(.485, .5); u.base.value = .4; u.haze.value = .5; }
+  return v && { go() { at = 0; stir(3000); } };
 }
 
 /* ---------- hook it up to the page ---------- */
@@ -510,6 +543,7 @@ if (gl) {
   Stage.pass = makePass(byId('gcPass'), () => window.passData('card'));
   Stage.lobby = makeLobby(byId('lobbyPhoto'));
   Stage.rush = makeRush(byId('rushPhoto'));
+  Stage.peek = makePeek();
   requestAnimationFrame(frame);
 }
 dispatchEvent(new Event('stage'));

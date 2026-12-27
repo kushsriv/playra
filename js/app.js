@@ -2,13 +2,15 @@
    Built from filtered noise and short thumps rather than beeps, played into a
    small synthetic room, so it reads as objects moving and not as a menu. */
 const Sfx = window.Sfx = (() => {
-  let ctx=null, out, room, noise, hum=null, on=true;
+  let ctx=null, out, room, noise, on=true, ticked=0;
   try{ on = localStorage.getItem('playra_sound')!=='off'; }catch(e){}
   function boot(){
     if(ctx) return true;
     if(!navigator.userActivation?.hasBeenActive && navigator.userActivation) return false;  // browsers stay silent until the first press
     const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return false;
-    ctx=new AC(); out=ctx.createDynamicsCompressor(); out.connect(ctx.destination);
+    ctx=new AC(); out=ctx.createDynamicsCompressor();
+    // everything goes through one soft ceiling: no hiss above it, no harsh edge on laptop speakers
+    const soft=ctx.createBiquadFilter(), level=ctx.createGain(); soft.type='lowpass'; soft.frequency.value=5200; soft.Q.value=.4; level.gain.value=.8; out.connect(soft).connect(level).connect(ctx.destination);
     noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate); const d=noise.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
     const ir=ctx.createBuffer(2,ctx.sampleRate*1.4,ctx.sampleRate);
     for(let c=0;c<2;c++){ const r=ir.getChannelData(c); for(let i=0;i<r.length;i++) r[i]=(Math.random()*2-1)*Math.pow(1-i/r.length,3.2); }
@@ -22,14 +24,16 @@ const Sfx = window.Sfx = (() => {
     s.connect(b).connect(voice(v,t,a,d,wet)); s.start(t,Math.random()); s.stop(t+a+d+.05); }
   function thump(v,d,f,to,at=0,type='sine',a=.002){ const t=ctx.currentTime+at,o=ctx.createOscillator(); o.type=type; o.frequency.setValueAtTime(f,t); o.frequency.exponentialRampToValueAtTime(to,t+d*.7); o.connect(voice(v,t,a,d)); o.start(t); o.stop(t+a+d+.05); }
   const chord=(fs,v,d,at=0)=>fs.forEach((f,i)=>{ thump(v,d,f,f,at+i*.012,'triangle',.03); thump(v*.4,d*.8,f*2.003,f*2.003,at,'sine',.05); });
+  const NOTES=[262,294,330,392,440,523,587,659,784];
   const wrap=f=>(...a)=>{ if(ok()) f(...a); };
   const api={
     get on(){ return on; },
-    toggle(){ on=!on; try{ localStorage.setItem('playra_sound',on?'on':'off'); }catch(e){} if(hum) hum.gain.setTargetAtTime(on?.05:0,ctx.currentTime,.2); if(on) api.tap(); return on; },
-    tick:wrap(()=>hiss(.018,.018,{f:5200,q:3,wet:0})),
-    tap:wrap(()=>{ hiss(.09,.02,{f:3200,q:1.4}); thump(.12,.06,190,90); }),
-    detent:wrap(()=>{ hiss(.12,.014,{f:2400,q:4}); thump(.09,.04,320,150); }),
-    seat:wrap(()=>{ thump(.34,.16,150,48); hiss(.16,.05,{f:900,to:300,q:.8}); hiss(.07,.03,{f:3600,q:3,at:.07}); }),
+    toggle(){ on=!on; try{ localStorage.setItem('playra_sound',on?'on':'off'); }catch(e){} if(on) api.tap(); return on; },
+    tick:wrap(()=>{ if(ctx.currentTime-ticked<.07) return; ticked=ctx.currentTime; thump(.012,.03,880,700); }),
+    tap:wrap(()=>{ thump(.13,.07,220,95); hiss(.03,.02,{f:2200,q:1.2}); }),
+    // each game on the wall has its own note, so a spin plays a run
+    detent:wrap((i=0)=>{ thump(.08,.05,280,140); thump(.045,.4,NOTES[i%9],NOTES[i%9],0,'triangle',.004); }),
+    seat:wrap(()=>{ thump(.34,.16,150,48); thump(.05,.5,392,392,.05,'triangle',.004); thump(.045,.7,587,587,.12,'triangle',.004); hiss(.16,.05,{f:900,to:300,q:.8}); hiss(.07,.03,{f:3600,q:3,at:.07}); }),
     whoosh:wrap((k=1)=>hiss(.16*k,.34,{f:260,to:1500,q:.9,a:.12})),
     step:wrap(()=>{ thump(.18,.12,95,45); hiss(.05,.07,{f:500,to:200}); }),
     dive:wrap(()=>{ hiss(.3,.9,{f:140,to:2600,q:.7,a:.45}); thump(.3,1.1,46,92,0,'sine',.4); }),
@@ -41,14 +45,7 @@ const Sfx = window.Sfx = (() => {
     launch:wrap(()=>{ [0,.13,.26,.39,.52].forEach(at=>{ thump(.32,.15,150,50,at); hiss(.12,.04,{f:1000,q:1,at}); });
       thump(.5,1.6,72,30,.72); hiss(.3,1.2,{f:3000,to:180,q:.5,at:.7,type:'lowpass'}); chord([131,196,262,330,392],.075,2.6,.74); }),
     skip:wrap(()=>hiss(.12,.16,{f:1200,to:320,a:.03})),
-    invite:wrap(()=>{ api.whoosh(.6); thump(.07,.5,659,659,.12); thump(.06,.6,988,988,.2); }),
-    // a hall with people in it: low air, a hint of far-off voices
-    hall(level=.05){ if(!ok()||hum) return; hum=ctx.createGain(); hum.gain.value=0; hum.connect(out);
-      [[150,.6,1],[620,1.4,.16],[1250,2,.05]].forEach(([f,q,v],i)=>{ const s=ctx.createBufferSource(),b=ctx.createBiquadFilter(),g=ctx.createGain(),l=ctx.createOscillator(),lg=ctx.createGain();
-        s.buffer=noise; s.loop=true; s.playbackRate.value=.7+i*.13; b.type='bandpass'; b.frequency.value=f; b.Q.value=q; g.gain.value=v; l.frequency.value=.11+i*.17; lg.gain.value=v*.45;
-        l.connect(lg).connect(g.gain); l.start(); s.connect(b).connect(g).connect(hum); s.start(); });
-      hum.gain.setTargetAtTime(level,ctx.currentTime,1.2); },
-    quiet(){ if(!hum) return; const h=hum; hum=null; h.gain.setTargetAtTime(0,ctx.currentTime,.5); setTimeout(()=>h.disconnect(),3000); }
+    invite:wrap(()=>{ api.whoosh(.6); thump(.07,.5,659,659,.12); thump(.06,.6,988,988,.2); })
   };
   return api;
 })();
@@ -110,21 +107,25 @@ function loadState(){
 
 /* ================= DATA ================= */
 const GAMES = [
-  {n:'Valorant', kind:'Tactical shooter', art:'valorant'},
-  {n:'Minecraft', kind:'Sandbox', art:'minecraft'},
-  {n:'CS2', kind:'Tactical shooter', art:'cs2'},
-  {n:'Fortnite', kind:'Battle royale', art:'fortnite'},
-  {n:'League of Legends', kind:'MOBA', art:'lol'},
-  {n:'Rocket League', kind:'Car football', art:'rocket'},
-  {n:'Apex Legends', kind:'Battle royale', art:'apex'},
-  {n:'FIFA', kind:'Football', art:'fifa'},
-  {n:'Destiny 2', kind:'Looter shooter', art:'destiny'}
+  {n:'Valorant', kind:'Tactical shooter', art:'valorant', tint:'#ff4655'},
+  {n:'Minecraft', kind:'Sandbox', art:'minecraft', tint:'#5fd44a'},
+  {n:'CS2', kind:'Tactical shooter', art:'cs2', tint:'#2aa8ff'},
+  {n:'Fortnite', kind:'Battle royale', art:'fortnite', tint:'#6a5cff'},
+  {n:'League of Legends', kind:'MOBA', art:'lol', tint:'#4d6bff'},
+  {n:'Rocket League', kind:'Car football', art:'rocket', tint:'#2f7bff'},
+  {n:'Apex Legends', kind:'Battle royale', art:'apex', tint:'#ff5a26'},
+  {n:'FIFA', kind:'Football', art:'fifa', tint:'#35d06f'},
+  {n:'Destiny 2', kind:'Looter shooter', art:'destiny', tint:'#3fc0ff'}
 ];
-/* Photographs that suggest each game's world, never publisher key art: that
-   art is licensed to the publisher, and hot-linking it would leak viewers' IPs
-   to a third party. Sources are in assets/photos/CREDITS.txt. */
+/* Photographs from each game's own events, freely licensed; never publisher key
+   art. Self-hosted, so viewing PLAYRA tells no third party. Authors and licences
+   are in assets/photos/CREDITS.txt and must stay there. */
 const photo = n => `assets/photos/${n}.webp`;
 const gameBy = n => GAMES.find(g=>g.n===n) || GAMES[0];
+/* the room takes on the colour of the game in front of you */
+const glow = n => { const root=document.documentElement;
+  n ||= {dash:()=>tlSel?.game, lfg:()=>tlSel?.game, missions:()=>missionList().at(-1)?.game, tours:()=>tourList().at(-1)?.game, discover:()=>DECK[deckIdx]?.game, hubs:()=>hubSel}[root.dataset.view||'dash']?.();
+  root.style.setProperty('--glow', gameBy(n || S.games[0]).tint); };
 
 let LFG = [
   {game:'Valorant', goal:'Rank Push', title:'Need 2 Immortal for ranked, smokes main', tags:['Mumbai','Mic required','English'], slots:5, filled:3, mins:15},
@@ -255,10 +256,13 @@ function unlockAch(id, nm){
 const VIEW_NAMES = {dash:'Tonight', lfg:'Open seats', missions:'Missions', discover:'Find a duo', hubs:'Games', tours:'Tournaments', profile:'Gamer card'};
 function go(v){
   document.querySelectorAll('.view').forEach(x=>x.classList.remove('on'));
-  const view = $('view-'+v);
+  const view = $('view-'+v), was = VIEW_KEYS.indexOf(document.documentElement.dataset.view), dir = Math.sign(VIEW_KEYS.indexOf(v)-was);
+  if(was>=0 && dir) Sfx.whoosh(.45);
+  document.documentElement.style.setProperty('--dir', was<0 ? 0 : dir);
   // restart the entrance choreography even when re-entering the same view
   view.classList.remove('on'); void view.offsetWidth; view.classList.add('on');
-  document.documentElement.dataset.view = v;
+  document.documentElement.dataset.view = v; glow();
+  if(v==='discover') window.Stage?.peek?.($('deck').lastElementChild);
   document.querySelectorAll('.nav-btn').forEach(b=>{
     const on = b.dataset.view===v;
     b.classList.toggle('active', on);
@@ -327,7 +331,8 @@ function setupHero(){
     setTimeout(startFromLanding, 900);
   };
   $('ldWall').addEventListener('front', e=>{
-    const g=e.detail, n=LFG.filter(p=>p.game===g.name && openSeats(p)).length;
+    const g=e.detail; if(!$('app').classList.contains('on')) glow(g.name);
+    const n=LFG.filter(p=>p.game===g.name && openSeats(p)).length;
     $('ldWallName').textContent=g.name; $('ldWallInfo').textContent = n ? `${plural(n,'squad')} with open seats` : `${g.kind}. Post the first goal`;
     $('ldPick').textContent = n ? 'See the seats' : 'Start a squad'; $('ldPick').onclick=()=>pickLandingGame(g.name);
   });
@@ -356,7 +361,7 @@ function renderLanding(){
   const score = p => (p.game===game?2:0) + (p.goal===goal?1:0);
   const top = LFG.filter(p=>openSeats(p)).sort((a,b)=>score(b)-score(a) || a.expiresAt-b.expiresAt).slice(0,3);
   $('ldResults').innerHTML='';
-  top.forEach(p=>{ const r=postRow(p, seat=>{ Sfx.seat(); pendingSeat=seat; startFromLanding(); }); r.classList.add('tilt'); $('ldResults').appendChild(r); });
+  top.forEach(p=>{ const r=postRow(p, seat=>{ Sfx.seat(); pendingSeat=seat; startFromLanding(); }); $('ldResults').appendChild(r); });
   const exact = top.filter(p=>(!game||p.game===game) && p.goal===goal).length;
   $('ldNote').textContent = !top.length ? 'No open seats right now. Post your goal and fill your own.'
     : (exact ? `${plural(exact,'squad')} with your exact goal, soonest first` : 'No exact match yet. These are the closest')
@@ -591,7 +596,7 @@ function renderTimeline(){
   d.dataset.key=key; d.innerHTML='';
   if(!tlSel){ d.appendChild(el('<div class="empty"><b>No lobbies yet</b>Post your goal and be the first on the board.</div>')); return; }
   const p=tlSel, open=openSeats(p), art=gameBy(p.game).art;
-  $('lobbyImg').src=photo(art); window.Stage?.lobby?.show(art);
+  $('lobbyImg').src=photo(art); if(document.documentElement.dataset.view==='dash') glow(); window.Stage?.lobby?.show(art);
   const c=el(`<div class="lobby-card ${swap?'in':''}"><p class="lobby-game">${esc(p.game)} <span class="cd" data-expires="${p.expiresAt||''}"></span></p>
     <h3>${esc(p.title)}</h3><p class="row-meta">${esc([...p.tags,p.author?`by ${p.author}`:''].filter(Boolean).join(', '))}</p>
     <div class="lobby-act">${seatsHtml(p)}<button class="btn lg take" ${open?'':'disabled'}>${open?'Take a seat':'Full'}</button></div></div>`);
@@ -627,7 +632,7 @@ function renderLfgFilters(){ filterChips('lfgFilters', LFG, lfgFilter, c=>{lfgFi
 function postRow(p, take=joinSquad){
   const open = openSeats(p);
   const meta = [p.game, ...p.tags, p.author?`by ${p.author}`:'', isSignedIn()&&!p.id?'sample post':''].filter(Boolean);
-  const row = el(`<article class="row">
+  const row = el(`<article class="row tilt" style="--tint:${gameBy(p.game).tint}">
     <img class="thumb" src="${photo(gameBy(p.game).art)}" alt="" width="96" height="64">
     <div><div class="row-title">${esc(p.title)}</div><div class="row-meta">${esc(meta.join(', '))}</div></div>
     <div class="row-seats">${seatsHtml(p)}<span>${open?plural(open,'seat')+' open':'Full'}</span></div>
@@ -700,7 +705,7 @@ function missionList(){
 }
 let missionFilter='All';
 function missionCard(m){
-  const c=el(`<article class="mission-card tilt">
+  const c=el(`<article class="mission-card tilt" style="--tint:${gameBy(m.game).tint}">
     <div class="m-pic"><img src="${photo(gameBy(m.game).art)}" alt="" loading="lazy"><div class="top"><span>${esc(m.game)}</span><span>Difficulty ${m.diff} of 5</span></div>
     <div class="m-goal">${esc(m.goal)}</div></div>
     <div class="m-desc">${esc(m.desc||'')}</div>
@@ -780,7 +785,7 @@ function renderHubs(){
 }
 function pickHub(name){ const g=gameBy(name); selectHub(g); addXPOnce('hub_'+g.n, XP_EVENTS.hub, `Opened ${g.n}`); $('hubDetail').scrollIntoView({behavior:'smooth',block:'nearest'}); }
 function selectHub(g){
-  hubSel=g.n; window.Stage?.hubs?.toName(g.n,true);
+  hubSel=g.n; if(document.documentElement.dataset.view==='hubs') glow(); window.Stage?.hubs?.toName(g.n,true);
   document.querySelectorAll('#hubGrid .game-tile').forEach(t=>t.setAttribute('aria-pressed', t.dataset.game===g.n));
   const posts=LFG.filter(p=>p.game===g.n), ms=missionList().filter(m=>m.game===g.n), ts=tourList().filter(t=>t.game===g.n);
   const d=$('hubDetail');
@@ -842,7 +847,7 @@ const tourList = () => LIVE_TOURS.length ? LIVE_TOURS : (isSignedIn() ? [] : TOU
 const registered = new Set();
 function tourRow(t){
   const key=t.id||t.name, on=registered.has(key);
-  const c=el(`<article class="row tour">
+  const c=el(`<article class="row tour tilt" style="--tint:${gameBy(t.game).tint}">
     <img class="tour-bg" src="${photo(gameBy(t.game).art)}" alt="" loading="lazy"><div class="tour-date"><b>${esc(t.d)}</b><span>${esc(t.m)}</span></div>
     <div><div class="row-title">${esc(t.name)}</div><div class="row-meta">${esc(t.game)}. ${esc(t.need)}</div></div>
     <div class="row-seats"><span class="prize">${esc(t.prize)}</span><span>Prize pool</span></div>
@@ -934,9 +939,9 @@ function renderDeck(){
   if(!rest.length){ d.appendChild(el('<div class="empty"><b>That is everyone for now</b>Go through them again, or check back later.<br><button class="btn" onclick="deckIdx=0;renderDeck()">Start over</button></div>')); return; }
   rest.reverse().forEach((p,i)=>{
     const pos = rest.length-1-i; // 0 = top
-    const card=el(`<div class="swipe-card ${pos===1?'behind':pos===2?'behind2':''}" ${pos?'aria-hidden="true"':''}>
+    const card=el(`<div class="swipe-card ${pos===1?'behind':pos===2?'behind2':''}" ${pos?'aria-hidden="true"':''} style="--tint:${gameBy(p.game).tint}">
       <div class="stamp invite">Invite</div><div class="stamp skip">Skip</div>
-      <img src="${photo(gameBy(p.game).art)}" alt="" draggable="false">
+      <img class="swipe-pic" src="${photo(gameBy(p.game).art)}" alt="" draggable="false">
       <div class="sc-in">
         <div class="sc-head"><div><b>${esc(p.n)}</b><span>${esc(p.game)}, ${esc(p.h)}</span></div><div class="pct">${p.compat}% fit</div></div>
         <div>${p.bars.map(b=>barHtml(b[0],b[1],b[1])).join('')}</div>
@@ -944,12 +949,13 @@ function renderDeck(){
     d.appendChild(card);
     if(pos===0) bindDrag(card,p);
   });
+  if(document.documentElement.dataset.view==='discover'){ glow(); window.Stage?.peek?.(d.lastElementChild); }
 }
 function bindDrag(card,p){
   let sx=0, dx=0, dragging=false;
   const start=e=>{dragging=true;sx=(e.touches?e.touches[0]:e).clientX;card.style.transition='none';};
   const move=e=>{ if(!dragging)return; dx=((e.touches?e.touches[0]:e).clientX)-sx;
-    card.style.transform=`translateX(${dx}px) rotate(${dx*.05}deg)`;
+    card.style.transform=`perspective(1100px) translateX(${dx}px) rotateY(${dx*.09}deg) rotate(${dx*.04}deg)`;
     card.querySelector('.stamp.invite').style.opacity=Math.max(0,dx/90);
     card.querySelector('.stamp.skip').style.opacity=Math.max(0,-dx/90); };
   const end=()=>{ if(!dragging)return; dragging=false;
@@ -967,7 +973,7 @@ function swipe(dir,p,card){
   p = p||DECK[deckIdx];
   swiping=true;
   card.style.transition='transform .3s cubic-bezier(.22,1,.36,1), opacity .3s';
-  card.style.transform=`translateX(${dir*560}px) rotate(${dir*22}deg)`; card.style.opacity=0;
+  card.style.transform=`perspective(1100px) translate3d(${dir*620}px,-20px,140px) rotateY(${dir*48}deg) rotate(${dir*16}deg)`; card.style.opacity=0;
   if(dir>0){
     Sfx.invite(); inviteRec(p);
   }
@@ -1236,7 +1242,6 @@ $('moodBtn').onclick=()=>{
 const SOUND_BTNS=['soundBtn','landSound'];
 function showSound(){ SOUND_BTNS.forEach(id=>{ const b=$(id); b.classList.toggle('muted',!Sfx.on); b.setAttribute('aria-pressed',Sfx.on); b.title=Sfx.on?'Sound on':'Sound off'; }); }
 SOUND_BTNS.forEach(id=>$(id).onclick=()=>{ Sfx.toggle(); showSound(); }); showSound();
-$('landing').addEventListener('pointerdown', ()=>Sfx.hall());
 
 /* ================= TOUCH AND LIGHT =================
    Cards lean toward the pointer and catch a neutral light where it is. */
@@ -1245,11 +1250,14 @@ document.addEventListener('pointermove', e=>{
   const c=e.target.closest?.('.tilt,.row,.btn'); if(!c) return;
   const r=c.getBoundingClientRect(), x=(e.clientX-r.left)/r.width, y=(e.clientY-r.top)/r.height;
   c.style.setProperty('--mx',x*100+'%'); c.style.setProperty('--my',y*100+'%');
-  if(c.classList.contains('tilt')){ c.style.setProperty('--rx',((.5-y)*9).toFixed(2)+'deg'); c.style.setProperty('--ry',((x-.5)*11).toFixed(2)+'deg'); }
+  // a wide row turns less, or its far end would swing out of the page
+  const k=Math.min(1,440/r.width);
+  if(c.classList.contains('tilt')){ c.style.setProperty('--rx',((.5-y)*10).toFixed(2)+'deg'); c.style.setProperty('--ry',((x-.5)*14*k).toFixed(2)+'deg'); }
 },{passive:true});
+document.addEventListener('pointerover', e=>{ const t=e.target.closest?.('.tilt')?.style.getPropertyValue('--tint'); if(t) document.documentElement.style.setProperty('--glow',t); });
 document.addEventListener('pointerout', e=>{ const c=e.target.closest?.('.tilt'); if(c && !c.contains(e.relatedTarget)){ c.style.setProperty('--rx','0deg'); c.style.setProperty('--ry','0deg'); } });
 // the 3D arrives after the page; hand it whatever is already on screen
-addEventListener('stage', ()=>{ const S3=window.Stage; if(tlSel) S3.lobby?.show(gameBy(tlSel.game).art); if($('ldGame').value) S3.wall?.toName($('ldGame').value,true); S3.hubs?.toName(hubSel||S.games[0],true); S3.landingPass?.print(); S3.pass?.print(); });
+addEventListener('stage', ()=>{ const S3=window.Stage; if(tlSel) S3.lobby?.show(gameBy(tlSel.game).art); if(document.documentElement.dataset.view==='discover') S3.peek?.($('deck').lastElementChild); if($('ldGame').value) S3.wall?.toName($('ldGame').value,true); S3.hubs?.toName(hubSel||S.games[0],true); S3.landingPass?.print(); S3.pass?.print(); });
 
 /* ================= ENTER ================= */
 function takePendingSeat(){ const p=pendingSeat; pendingSeat=null; if(p) joinSquad(p); }
@@ -1257,7 +1265,7 @@ function enterApp(){
   const dive = window.Stage?.dive() || 0;
   if(dive) Sfx.dive();
   $('landing').classList.add('gone'); $('landing').classList.toggle('dive', !!dive);
-  $('app').classList.add('on'); Sfx.quiet();
+  $('app').classList.add('on'); glow();
   setTimeout(()=>{ $('landing').style.display='none'; }, dive+500);
   window.scrollTo(0,0);
   if(S.onboarded) takePendingSeat(); else setTimeout(()=>onboardOpen(false), dive*.6);
