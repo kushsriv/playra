@@ -171,7 +171,7 @@
         <button class="btn" onclick="openPost()">Post your goal</button>
       </div>
       <div class="tools">
-        <input class="f-input search" id="lfgSearch" type="search" placeholder="Search goals, roles, regions" aria-label="Search open seats">
+        <input class="f-input search" id="lfgSearch" type="search" placeholder="Search goals, games, roles" aria-label="Search open seats">
         <select class="f-input" id="lfgSort" aria-label="Sort open seats">
           <option value="soon">Starting soonest</option><option value="full">Nearly full</option><option value="open">Most seats open</option>
         </select>
@@ -255,6 +255,7 @@
         </div>
       </div>
       <div class="panel" id="dataRights" style="display:none">
+        <div id="blockList"></div>
         <h3>Your data</h3>
         <p class="body">Download everything PLAYRA holds about you, or delete your account. Deleting removes your profile, posts, missions, squad history and endorsements for good.</p>
         <div class="btn-row">
@@ -282,7 +283,7 @@
       <div class="av-pick" id="avPick"></div>
       <label class="f-label" id="ageLabel">Your age</label>
       <div class="chip-cloud" id="agePick" role="radiogroup" aria-labelledby="ageLabel"></div>
-      <p class="privacy-note">Your callsign and games are visible to everyone. Your Discord handle is only ever shown to squadmates who ready up with you in the same room. It is never posted publicly.
+      <p class="privacy-note">Your callsign and games are visible to everyone. Your Discord handle is only shown to squadmates who ready up with you, and to players when one of you says yes to the other's invite. It is never posted publicly.
       By continuing you agree to our <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>. PLAYRA is not available to under-13s.</p>
     </div>
 
@@ -340,6 +341,10 @@
     <div class="chip-cloud" id="postGame"></div>
     <label class="f-label">Lobby starts within</label>
     <div class="chip-cloud" id="postExp"></div>
+    <label class="f-label">Squad size, you included</label>
+    <div class="chip-cloud" id="postSize"></div>
+    <label class="f-label">Voice</label>
+    <div class="chip-cloud" id="postMic"></div>
     <div class="modal-foot">
       <button class="btn ghost" onclick="closeOv('postOv')">Cancel</button>
       <button class="btn" id="postSend">Post it</button>

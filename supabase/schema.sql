@@ -430,8 +430,8 @@ returns text language sql stable as
 $$ select 'quest:' || p_goal || ':' || (now() at time zone 'utc')::date $$;
 
 -- The site calls this after a deed to pick up the new totals. What the caller
--- claims to have earned is ignored, except the invite goal: invites have
--- no row anywhere to check, so it is taken on trust, once a day, for 20 XP.
+-- claims to have earned is ignored. For the invite goal it checks that an
+-- invite went out today; only the 90% fit is taken on trust.
 create or replace function public.award_xp(p_amount int, p_reason text default '', p_event_key text default null)
 returns public.profiles
 language plpgsql
@@ -442,7 +442,8 @@ declare
   prof public.profiles;
 begin
   if auth.uid() is null then raise exception 'AUTH: sign in required'; end if;
-  if p_event_key = 'quest:q4' then
+  if p_event_key = 'quest:q4' and exists (select 1 from public.invites
+       where from_user = auth.uid() and created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc') then
     perform public.grant_xp(auth.uid(), 20, 'Goal done: invite', public.goal_key('q4'));
   end if;
   select * into prof from public.profiles where id = auth.uid();
@@ -996,6 +997,8 @@ begin
     'xp_events',    coalesce((select jsonb_agg(to_jsonb(x)) from public.xp_events x where x.user_id = uid), '[]'::jsonb),
     'squads',       coalesce((select jsonb_agg(to_jsonb(s)) from public.squad_members s where s.user_id = uid), '[]'::jsonb),
     'endorsements_received', coalesce((select jsonb_agg(to_jsonb(e)) from public.endorsements e where e.to_user = uid), '[]'::jsonb),
+    'invites',      coalesce((select jsonb_agg(to_jsonb(i)) from public.invites i
+                               where i.from_user = uid or i.to_user = uid), '[]'::jsonb),
     'blocks',       coalesce((select jsonb_agg(to_jsonb(b)) from public.blocks b where b.blocker_id = uid), '[]'::jsonb)
   );
 end;
@@ -1280,18 +1283,148 @@ create trigger profile_clean
 -- correct handles typed in before this existed
 update public.profiles set discord_handle = '' where discord_handle <> public.discord_name(id);
 
--- What anyone may know about a player. Never the handle or the age.
-create or replace function public.find_players(p_limit int default 20)
-returns table (id uuid, name text, avatar text, games text[], langs text[], styles text[], goals text[], level int)
+-- ============ INVITES ============
+-- An invite is a question. Saying yes swaps Discord handles, the same deal as
+-- two players pressing ready. A no is never shown to the one who asked.
+create table if not exists public.invites (
+  from_user uuid not null references public.profiles(id) on delete cascade,
+  to_user uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  accepted_at timestamptz,
+  declined_at timestamptz,
+  primary key (from_user, to_user),
+  constraint no_self_invite check (from_user <> to_user)
+);
+create index if not exists invites_to_idx on public.invites (to_user);
+alter table public.invites enable row level security;
+
+-- Reading is only here so Realtime can deliver; writes go through the functions below.
+drop policy if exists "invites are readable by both sides" on public.invites;
+create policy "invites are readable by both sides"
+  on public.invites for select
+  using (auth.uid() = to_user or (auth.uid() = from_user and declined_at is null));
+
+-- May the caller and this player be introduced? Not across a block, and not a
+-- minor with an adult.
+create or replace function public.may_meet(p_other uuid)
+returns boolean
 language sql
 stable
 security definer
 set search_path = public
 as $$
-  select p.id, p.name, p.avatar, p.games, p.langs, p.styles, p.goals, p.level
+  select exists (
+    select 1 from public.profiles me, public.profiles o
+     where me.id = auth.uid() and o.id = p_other and me.id <> o.id and o.onboarded
+       and me.age_bracket = o.age_bracket
+       and not public.is_banned(o.id)
+       and not exists (select 1 from public.blocks b
+             where (b.blocker_id, b.blocked_id) in ((me.id, o.id), (o.id, me.id))));
+$$;
+
+create or replace function public.send_invite(p_to uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'AUTH: sign in required'; end if;
+  if public.is_banned(uid) then raise exception 'BANNED: account suspended'; end if;
+  if not public.may_meet(p_to) then raise exception 'GONE: that player cannot be invited'; end if;
+  -- one lock per sender keeps the daily limit honest
+  perform pg_advisory_xact_lock(hashtextextended('invite' || uid, 0));
+  -- they asked first, so this is a yes
+  update public.invites set accepted_at = coalesce(accepted_at, now()), declined_at = null
+   where from_user = p_to and to_user = uid;
+  if found then return; end if;
+  if (select count(*) from public.invites where from_user = uid and created_at > now() - interval '24 hours') >= 30 then
+    raise exception 'RATE_LIMIT: too many invites today';
+  end if;
+  insert into public.invites (from_user, to_user) values (uid, p_to) on conflict do nothing;
+end;
+$$;
+
+create or replace function public.answer_invite(p_from uuid, p_yes boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if public.is_banned(auth.uid()) then raise exception 'BANNED: account suspended'; end if;
+  if p_yes and not public.may_meet(p_from) then raise exception 'GONE: that player is not available'; end if;
+  update public.invites
+     set accepted_at = case when p_yes then now() end, declined_at = case when not p_yes then now() end
+   where from_user = p_from and to_user = auth.uid() and accepted_at is null;
+  if not found then raise exception 'GONE: that invite is over'; end if;
+end;
+$$;
+
+-- Everyone the caller has something with, once each: who asked, who said yes,
+-- who they have squadded with and who they blocked.
+create or replace function public.my_people()
+returns table (id uuid, name text, avatar text, level int, mood_idx int, state text, discord text, played boolean)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with played as (
+    select b.user_id as id, max(b.joined_at) as at
+      from public.squad_members a
+      join public.squad_members b on b.session_id = a.session_id and b.user_id <> a.user_id
+     where a.user_id = auth.uid() group by b.user_id
+  ), links as (
+    select i.from_user as id, case when i.accepted_at is null then 'asked' else 'match' end as state, coalesce(i.accepted_at, i.created_at) as at
+      from public.invites i where i.to_user = auth.uid() and i.declined_at is null
+    union all
+    select i.to_user, case when i.accepted_at is null then 'sent' else 'match' end, coalesce(i.accepted_at, i.created_at)
+      from public.invites i where i.from_user = auth.uid()
+    union all
+    select played.id, 'played', played.at from played
+    union all
+    select b.blocked_id, 'blocked', b.created_at from public.blocks b where b.blocker_id = auth.uid()
+  ), best as (
+    select distinct on (l.id) l.* from links l
+     order by l.id, array_position(array['blocked', 'match', 'asked', 'sent', 'played'], l.state)
+  )
+  select p.id, p.name, p.avatar, p.level, p.mood_idx, best.state,
+         case when best.state = 'match' then p.discord_handle end,
+         exists (select 1 from played where played.id = p.id)
+    from best join public.profiles p on p.id = best.id
+   where not public.is_banned(auth.uid())
+     and (best.state = 'blocked' or (not public.is_banned(p.id) and not exists (
+           select 1 from public.blocks b where b.blocker_id = p.id and b.blocked_id = auth.uid())))
+   order by best.at desc limit 100;
+$$;
+
+revoke all on function public.may_meet(uuid), public.send_invite(uuid), public.answer_invite(uuid, boolean), public.my_people() from public, anon;
+grant execute on function public.send_invite(uuid), public.answer_invite(uuid, boolean), public.my_people() to authenticated;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.invites;
+exception when duplicate_object then
+  null;
+end $$;
+
+-- What anyone may know about a player. Never the handle or the age.
+drop function if exists public.find_players(int);   -- its columns changed
+create or replace function public.find_players(p_limit int default 20)
+returns table (id uuid, name text, avatar text, games text[], langs text[], styles text[], goals text[], level int, mood_idx int)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.id, p.name, p.avatar, p.games, p.langs, p.styles, p.goals, p.level, p.mood_idx
     from public.profiles p
    where p.onboarded and p.id is distinct from auth.uid()
      and (p.banned_until is null or p.banned_until < now())
+     and (auth.uid() is null or public.may_meet(p.id))
    order by p.updated_at desc
    limit least(p_limit, 50);
 $$;
@@ -1359,9 +1492,9 @@ create trigger mission_clean
 -- public alone would leave these callable by anyone.
 revoke all on function
   public.grant_xp(uuid, int, text, text), public.grant_achievement(uuid, text),
-  public.count_seats(uuid), public.discord_name(uuid), public.purge_expired()
+  public.count_seats(uuid), public.discord_name(uuid), public.purge_expired(), public.may_meet(uuid)
   from public, anon, authenticated;
 
 -- The deploy reads this and refuses to ship a site this database cannot serve.
 create or replace function public.schema_version()
-returns int language sql immutable as $$ select 3 $$;
+returns int language sql immutable as $$ select 4 $$;

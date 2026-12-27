@@ -119,6 +119,9 @@ select ok('ten squads with teammates make a regular', (select achievements @> '{
 -- XP
 select be('dan');
 select award_xp(500, 'free', 'made-up'), award_xp(500, 'free', null);
+select award_xp(500, 'free', 'quest:q4');
+select ok('no invite, no invite goal', (select xp = 0 from profiles));
+select send_invite(uid('eve'));
 select award_xp(500, 'free', 'quest:q4'), award_xp(500, 'free', 'quest:q4');
 select ok('asking for XP gives nothing but the one invite goal', (select xp = 20 and level = 1 from profiles));
 reset role; update xp_events set event_key = 'quest:q4:' || (now() at time zone 'utc')::date - 1 where event_key like 'quest:q4:%'; set role authenticated;
@@ -132,6 +135,27 @@ reset role;
 do $$ begin for i in 1..60 loop perform grant_xp(uid('dan'), 30, 'spam', 'spam' || i); end loop; end $$;
 select ok('a day of spam is capped at 500', (select sum(amount) <= 500 from xp_events where user_id = uid('dan')));
 set role authenticated;
+
+-- invites
+select be('dan'), ok('an invite gives nothing away yet', (select state = 'sent' and discord is null from my_people() where id = uid('eve')));
+select be('eve'), ok('the other side sees who asked, without a handle', (select state = 'asked' and discord is null from my_people() where id = uid('dan')));
+select refused('answering an invite that was never sent', format('select answer_invite(%L, true)', uid('typed')));
+select refused('writing an invite directly', format('insert into invites (from_user, to_user, accepted_at) values (%L, %L, now())', uid('eve'), uid('typed')));
+select refused('reaching the block check', format('select may_meet(%L)', uid('dan')));
+select answer_invite(uid('dan'), true);
+select ok('yes swaps handles', (select state = 'match' and discord = 'dan_real' from my_people() where id = uid('dan')));
+select be('dan'), ok('both ways', (select discord = 'eve_real' from my_people() where id = uid('eve')));
+select be('bob'), ok('outsiders see no invite', not exists (select 1 from invites));
+select send_invite(uid('typed'));
+select be('typed'); select answer_invite(uid('bob'), false);
+select ok('a no removes it for you', not exists (select 1 from my_people() where id = uid('bob')));
+select be('bob'), ok('and is not told to the one who asked', (select state = 'sent' from my_people() where id = uid('typed')) and not exists (select 1 from invites where to_user = uid('typed')));
+insert into blocks (blocker_id, blocked_id) values (uid('bob'), uid('dan'));
+select be('dan'), refused('inviting someone who blocked you', format('select send_invite(%L)', uid('bob')));
+select ok('and they are not suggested', not exists (select 1 from find_players() where id = uid('bob')) and exists (select 1 from find_players()));
+select be('bob'), ok('your blocks are listed so you can undo them', (select state = 'blocked' and discord is null from my_people() where id = uid('dan')));
+reset role; update profiles set age_bracket = '13_17' where id = uid('typed'); set role authenticated;
+select be('dan'), refused('an adult inviting a minor', format('select send_invite(%L)', uid('typed')));
 
 -- things that must still work
 select be('ann');

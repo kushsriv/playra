@@ -93,24 +93,39 @@ const Backend = (() => {
     }catch(e){ console.warn('[backend] awardXp failed', e); return null; }
   }
 
-  async function fetchSquadmateIds(){
-    if(!enabled || !currentUser()) return new Set();
+  /* ---- people: invites, squadmates and blocks, all from my_people() ---- */
+  async function fetchPeople(){
+    if(!enabled || !currentUser()) return null;
     try{
-      const me = currentUser().id;
-      const { data: mine, error: e1 } = await client.from('squad_members').select('session_id').eq('user_id', me);
-      if(e1) throw e1;
-      const ids = (mine||[]).map(r=>r.session_id);
-      if(!ids.length) return new Set();
-      const { data, error } = await client.from('squad_members').select('user_id').in('session_id', ids);
+      const { data, error } = await client.rpc('my_people');
       if(error) throw error;
-      return new Set((data||[]).map(r=>r.user_id).filter(id=>id!==me));
-    }catch(e){ console.warn('[backend] fetchSquadmateIds failed', e); return new Set(); }
+      return data || [];
+    }catch(e){ console.warn('[backend] fetchPeople failed', e); return null; }
+  }
+  async function sendInvite(id){
+    try{
+      const { error } = await client.rpc('send_invite', { p_to: id });
+      if(error) throw error;
+      return true;
+    }catch(e){ console.warn('[backend] sendInvite failed', e); return classifyDbError(e) || false; }
+  }
+  async function answerInvite(id, yes){
+    try{
+      const { error } = await client.rpc('answer_invite', { p_from: id, p_yes: yes });
+      if(error) throw error;
+      return true;
+    }catch(e){ console.warn('[backend] answerInvite failed', e); return false; }
+  }
+  function subscribeInvites(onChange){
+    client.channel('my-invites')
+      .on('postgres_changes', { event:'*', schema:'public', table:'invites' }, onChange)
+      .subscribe();
   }
 
   /* ---- missions ---- */
   function rowToMission(r){
     return { id:r.id, game:r.game, goal:r.goal, desc:r.description, diff:r.difficulty,
-             by:r.author_name, userId:r.user_id, rep:'—', live:true };
+             by:r.author_name, userId:r.user_id, closed:r.status==='closed', mine:r.user_id===currentUser()?.id, live:true };
   }
   async function fetchMissions(limit=30){
     if(!enabled) return [];
@@ -147,11 +162,20 @@ const Backend = (() => {
       return true;
     }catch(e){ console.warn('[backend] acceptMission failed', e); return false; }
   }
-  function subscribeMissions(onInsert){
+  async function closeMission(id){
+    try{
+      const { error } = await client.from('missions').update({ status:'closed' }).eq('id', id);
+      if(error) throw error;
+      return true;
+    }catch(e){ console.warn('[backend] closeMission failed', e); return false; }
+  }
+  function subscribeMissions(onInsert, onUpdate){
     if(!enabled) return;
     client.channel('mission-feed')
       .on('postgres_changes', { event:'INSERT', schema:'public', table:'missions' },
           p => onInsert(rowToMission(p.new)))
+      .on('postgres_changes', { event:'UPDATE', schema:'public', table:'missions' },
+          p => onUpdate(rowToMission(p.new)))
       .subscribe();
   }
 
@@ -195,12 +219,13 @@ const Backend = (() => {
     }catch(e){ console.warn('[backend] createTournament failed', e); return null; }
   }
 
-  async function registerTournament(id){
+  async function registerTournament(id, on){
     if(!enabled) return false;
     const user = currentUser();
     if(!user) return false;
     try{
-      const { error } = await client.from('tournament_registrations').insert({ tournament_id:id, user_id:user.id });
+      const t = client.from('tournament_registrations');
+      const { error } = await (on ? t.insert({ tournament_id:id, user_id:user.id }) : t.delete().eq('tournament_id', id).eq('user_id', user.id));
       if(error && error.code !== '23505') throw error;
       return true;
     }catch(e){ console.warn('[backend] registerTournament failed', e); return false; }
@@ -294,7 +319,7 @@ const Backend = (() => {
   }
 
   async function fetchLfgPosts(){
-    if(!enabled) return [];
+    if(!enabled) return null;
     try{
       const { data, error } = await client.from('lfg_posts').select('*')
         .gt('expires_at', new Date().toISOString())
@@ -302,7 +327,7 @@ const Backend = (() => {
         .limit(40);
       if(error) throw error;
       return (data || []).map(rowToPost);
-    }catch(e){ console.warn('[backend] fetchLfgPosts failed', e); return []; }
+    }catch(e){ console.warn('[backend] fetchLfgPosts failed', e); return null; }
   }
 
   // Server-side triggers (rate limit + moderation) raise a Postgres
@@ -514,8 +539,8 @@ const Backend = (() => {
     loadProfile, saveProfile, fetchLfgPosts, insertLfgPost, subscribeLfg, joinLfgPost, joinPresence,
     fetchProfiles, fetchEndorsementCounts, insertEndorsement, insertReport,
     joinRoom, setRoomReady, closeRoom, leaveSquad, fetchMySeat,
-    awardXp, fetchSquadmateIds,
-    fetchMissions, insertMission, acceptMission, subscribeMissions,
+    awardXp, fetchPeople, sendInvite, answerInvite, subscribeInvites,
+    fetchMissions, insertMission, closeMission, acceptMission, subscribeMissions,
     fetchTournaments, fetchMyTournaments, registerTournament, createTournament,
     fetchBlocks, blockUser, unblockUser,
     fetchReportQueue, banUser,

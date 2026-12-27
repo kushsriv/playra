@@ -298,6 +298,9 @@ button.seat:hover,button.seat:focus-visible{background:var(--accent);transform:t
 .line .av{width:32px;height:32px;border-radius:8px;font-size:14px}
 button.line:hover b{text-decoration:underline;text-underline-offset:4px}
 .line b{font-weight:500}
+.person{flex-wrap:wrap;padding:10px 0}
+.person>div:nth-child(2){flex:1;min-width:120px}
+#blockList:not(:empty){margin-bottom:20px}
 .box{width:18px;height:18px;border-radius:5px;box-shadow:inset 0 0 0 1.5px var(--muted);display:grid;place-items:center;flex:none}
 .done .box{background:var(--ok);box-shadow:none;color:var(--deep)}
 .box svg{width:12px;height:12px;stroke-width:2.5;opacity:0}
