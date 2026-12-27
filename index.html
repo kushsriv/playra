@@ -18,20 +18,21 @@
 <!-- ================= LANDING ================= -->
 <div id="landing" role="region" aria-label="Welcome to PLAYRA">
   <section class="hero">
-    <img class="hero-img" src="assets/photos/hero.webp" alt="" width="2000" height="1333" fetchpriority="high">
+    <div class="hero-photo"><img class="hero-img" src="assets/photos/arena.webp" alt="" width="2400" height="1600" fetchpriority="high"></div>
     <header class="land-nav">
       <div class="logo"><svg class="mark" viewBox="0 0 34 14" aria-hidden="true"><path d="M0 14V4a4 4 0 014-4h2a4 4 0 014 4v10zM12 14V4a4 4 0 014-4h2a4 4 0 014 4v10z"/><path class="open" d="M24.75 13.25V4A3.25 3.25 0 0128 .75h2A3.25 3.25 0 0133.25 4v9.25z"/></svg>PLAYRA</div>
-      <nav aria-label="Landing"><a href="#how">How it works</a><a href="#games">Games</a></nav>
+      <nav aria-label="Landing"><a href="#how">How it works</a><a href="#games">Games</a><a href="#pass">Your pass</a></nav>
+      <button class="icon-btn land-sound" id="landSound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path class="waves" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/><path class="cross" d="M16 9l6 6M22 9l-6 6"/></svg></button>
     </header>
     <div class="hero-copy">
-      <h1 class="landing-title">Your squad is one player short</h1>
-      <p class="landing-sub">Say what you want to get done tonight. PLAYRA shows you the squads chasing the same thing, with a seat still open.</p>
+      <h1 class="landing-title" id="ldTitle"><span class="ln"><span>Your squad is</span></span><span class="ln"><span>one player short</span></span></h1>
       <div class="ask">
         <label for="ldGoal">Tonight I want to</label>
         <select id="ldGoal"></select>
         <label for="ldGame">in</label>
         <select id="ldGame"></select>
       </div>
+      <div class="hero-seats" id="heroSeats"></div>
       <div class="hero-actions">
         <button class="btn lg" id="discordBtn" style="display:none">Sign in with Discord</button>
         <button class="btn lg" id="enterBtn">Find my squad</button>
@@ -47,22 +48,34 @@
     <div id="ldResults" class="rows"></div>
   </section>
 
-  <section class="land-how" id="how">
-    <h2>A goal first, a game second</h2>
-    <div class="how-grid">
-      <figure><img src="assets/photos/how.webp" alt="Two players side by side at their screens" loading="lazy" width="1200" height="1500"></figure>
-      <ol>
-        <li><h3>Post the goal, not the game</h3><p>“Need two for Immortal, smokes main” gets answers. Every post counts down and disappears when its lobby starts, so nothing on the board is stale.</p></li>
-        <li><h3>See why someone fits</h3><p>Matches compare games, goals, languages and playstyle, and show you each score.</p></li>
-        <li><h3>Ready up, then swap handles</h3><p>Everyone joins through Discord. Your handle stays hidden until the whole squad has pressed ready.</p></li>
-        <li><h3>Take the squad to a tournament</h3><p>See which rosters are recruiting, what they need and when they play.</p></li>
-      </ol>
+  <section class="aisle" id="how" aria-label="How it works">
+    <div class="aisle-pin">
+      <div class="aisle-photo"><img src="assets/photos/aisle.webp" alt="A gaming hall with rows of empty seats" loading="lazy" width="2400" height="1600"></div>
+      <div class="aisle-steps">
+        <article class="aisle-step"><h2>Post the goal, not the game</h2><p>“Need two for Immortal, smokes main” gets answers. Every post counts down and disappears when its lobby starts.</p></article>
+        <article class="aisle-step"><h2>See why someone fits</h2><p>Matches compare games, goals, languages and playstyle, and show you each score.</p></article>
+        <article class="aisle-step"><h2>Ready up, then swap handles</h2><p>Your Discord handle stays hidden until the whole squad has pressed ready.</p></article>
+        <article class="aisle-step"><h2>Take the squad to a tournament</h2><p>See which rosters are recruiting, what they need and when they play.</p></article>
+      </div>
     </div>
   </section>
 
   <section class="land-games" id="games">
-    <h2>Pick where you are playing</h2>
+    <div class="wall" id="ldWall" role="group" aria-label="Games, use the arrow keys to turn the wall">
+      <div class="wall-copy"><h2 class="wall-name" id="ldWallName" aria-live="polite"></h2><p id="ldWallInfo"></p>
+        <div class="btn-row"><button class="icon-btn big" id="ldPrev" aria-label="Previous game"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button class="btn lg" id="ldPick"></button><button class="icon-btn big" id="ldNext" aria-label="Next game"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div></div>
+    </div>
     <div class="game-grid" id="ldGames"></div>
+  </section>
+
+  <section class="land-pass" id="pass">
+    <div class="pass-copy">
+      <h2>This one has your name on it</h2>
+      <p>Your player pass carries your games, your goal and the squads you have locked in with. Grab it and give it a throw.</p>
+      <label class="f-label" for="ldName">Callsign</label>
+      <div class="pass-form"><input class="f-input" id="ldName" maxlength="14" placeholder="Your name in the lobby" autocomplete="off"><button class="btn lg" id="ldClaim">Claim it</button></div>
+    </div>
+    <div class="pass-stage" id="ldPass" aria-hidden="true"></div>
   </section>
 
   <footer class="landing-legal">
@@ -121,15 +134,14 @@
 
     <!-- ============ TONIGHT ============ -->
     <section class="view on" id="view-dash">
-      <div class="view-head">
-        <div><h2>Tonight</h2><p id="tonightSub"></p></div>
-        <button class="btn" onclick="openPost()">Post your goal</button>
+      <div class="lobby" id="lobby">
+        <div class="lobby-photo" id="lobbyPhoto"><img id="lobbyImg" alt=""></div>
+        <div class="lobby-top"><h2>Tonight</h2><p id="tonightSub"></p><button class="btn ghost" onclick="openPost()">Post your goal</button></div>
+        <div class="lobby-main" id="tlDetail"></div>
       </div>
-      <div class="panel line-panel">
-        <h3>Lobbies in the next hour</h3>
+      <div class="tl-wrap">
         <div class="timeline" id="timeline"></div>
         <div class="tl-axis" aria-hidden="true"><span>Now</span><span>15 min</span><span>30 min</span><span>45 min</span><span>1 hr</span></div>
-        <div id="tlDetail"></div>
       </div>
       <div class="dash-grid">
         <div class="panel">
@@ -199,6 +211,7 @@
       <div class="view-head">
         <div><h2>Games</h2><p>Pick a game to see its open seats, missions and tournaments together.</p></div>
       </div>
+      <div class="wall in-app" id="hubWall" role="group" aria-label="Games, use the arrow keys to turn the wall"></div>
       <div class="game-grid" id="hubGrid"></div>
       <div class="hub-detail" id="hubDetail"></div>
     </section>
@@ -223,13 +236,14 @@
           <button class="btn ghost" id="signOutBtn" style="display:none">Sign out</button>
         </div>
       </div>
-      <div class="gamer-card panel">
-        <span class="av" id="gcAv"></span>
+      <div class="gamer-card">
         <div class="gc-id">
+          <span class="av" id="gcAv"></span>
           <h2 id="gcName">Recruit</h2>
           <div class="muted" id="gcHandle">@recruit, level <span id="gcLvl">1</span></div>
+          <dl id="gcTags"></dl>
         </div>
-        <dl id="gcTags"></dl>
+        <div class="pass-stage" id="gcPass" aria-hidden="true"></div>
       </div>
       <div class="grid-2">
         <div class="panel">
@@ -306,6 +320,12 @@
       <button class="btn" id="readyBtn">I'm ready</button>
     </div>
   </div>
+</div>
+
+<!-- ============ SQUAD LOCKED ============ -->
+<div class="rush" id="rush" role="status" aria-live="assertive">
+  <div class="rush-photo" id="rushPhoto"><img src="assets/photos/aisle.webp" alt="" loading="lazy"></div>
+  <div class="rush-copy"><p id="rushSub"></p><h2 id="rushTitle"></h2><div class="hero-seats" id="rushSeats"></div></div>
 </div>
 
 <!-- ============ POST MODAL ============ -->
@@ -422,5 +442,6 @@
 <script src="js/config.js"></script>
 <script src="js/backend.js"></script>
 <script src="js/app.js"></script>
+<script type="module" src="js/stage.js"></script>
 </body>
 </html>

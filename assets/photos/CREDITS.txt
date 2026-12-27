@@ -5,9 +5,9 @@ All photographs are from Unsplash, used under the Unsplash License
 sends no request to a third party. None of them is publisher artwork.
 
 File            Unsplash image id
-hero.webp       1560253023-3ec5d502959f
-how.webp        1558742619-fd82741daa99
-valorant.webp   1534274988757-a28bf1a57c17
+arena.webp      1542751371-adc38448a05e
+aisle.webp      1633545505446-586bf83717f0
+valorant.webp   1519608487953-e999c86e7455
 minecraft.webp  1470071459604-3b5ec3a7fe05
 cs2.webp        1547235001-d703406d3f17
 fortnite.webp   1500674425229-f692875b0ab7
@@ -24,3 +24,8 @@ av-nebula.webp  1462331940025-496dfbfc7564
 av-lizard.webp  1504450874802-0ba2bcd9b5ae
 av-dart.webp    1579019163248-e7761241d85a
 av-orbit.webp   1454789548928-9efd52dc4031
+
+The *-depth.webp files are distance maps calculated from the photographs with
+Depth Anything V2 Small (Apache License 2.0). js/stage.js uses them to move a
+camera through the pictures.
+arena.webp was edited: logos and on-screen artwork in the background are blurred out.

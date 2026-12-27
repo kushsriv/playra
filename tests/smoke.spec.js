@@ -150,3 +150,37 @@ test('legal pages exist and are reachable', async ({ page }) => {
   await page.goto('/privacy.html');
   await expect(page.locator('h1')).toContainText('Privacy');
 });
+
+test('taking the open seat finishes the headline and enters the app', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#heroSeats .big-seat.open').click();
+  await expect(page.locator('#ldTitle')).toContainText('ready to go');
+  await expect(page.locator('#app')).toHaveClass(/\bon\b/);
+  await expect(page.locator('#landing')).toBeHidden();
+});
+
+test('reduced motion keeps plain photos and the game grid', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.waitForLoadState('load');
+  await expect(page.locator('html')).not.toHaveClass(/has-stage/);
+  await expect(page.locator('#ldGames')).toBeVisible();
+  await expect(page.locator('#ldWall')).toBeHidden();
+  await expect(page.locator('.stage-canvas')).toHaveCount(0);
+});
+
+test('sound choice is shared by both buttons and remembered', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#landSound').click();
+  await expect(page.locator('#landSound')).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  await expect(page.locator('#landSound')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#soundBtn')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('a name claimed on the pass carries into onboarding', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#ldName').fill('Ace');
+  await page.locator('#ldClaim').click();
+  await expect(page.locator('#obName')).toHaveValue('Ace');
+});
