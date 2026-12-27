@@ -261,7 +261,9 @@ test('a live squad room shows what the database says, and nothing personal is se
     window.calls = []; let ready = false;
     const row = { id:'${me}', name:'Ann', avatar:'', games:['CS2'], langs:[], styles:[], goals:[], level:1, xp:0, xp_need:100, onboarded:true, discord_handle:'ann_real', age_bracket:'18_plus' };
     const post = { id:'p1', user_id:'x', author_name:'Bob', game:'CS2', title:'Live lobby', tags:[], slots:5, filled:2, expires_at:new Date(Date.now()+9e5).toISOString() };
-    const rpc = { my_seat:()=>window.seated ? [post] : [], join_lfg:()=>[post], find_players:()=>[], award_xp:()=>row, set_ready:()=>{ ready = true; },
+    const people = [{ id:'z', name:'Zed', avatar:'', level:2, mood_idx:0, state:'asked', discord:null, played:false },
+      { id:'y', name:'Yan', avatar:'', level:2, mood_idx:2, state:'played', discord:null, played:true }, { id:'w', name:'Wes', avatar:'', level:2, mood_idx:0, state:'blocked', discord:null, played:false }];
+    const rpc = { my_people:()=>people, answer_invite:()=>{ people[0].state = 'match'; people[0].discord = 'zed_real'; }, my_seat:()=>window.seated ? [post] : [], join_lfg:()=>[post], find_players:()=>[], award_xp:()=>row, set_ready:()=>{ ready = true; },
       squad_room:()=>({ session:'s1', members:[{ key:'${me}', name:'Ann', ready, discord: ready ? 'ann_real' : null }, { key:'b', name:'Bob', ready:true, discord: ready ? 'bob_real' : null }] }) };
     const query = (table, data) => new Proxy({}, { get:(_, k) => k === 'then' ? (ok => ok({ data, error:null }))
       : (...a) => { calls.push([table, k, ...a]); return query(table, k === 'maybeSingle' ? row : data); } });
@@ -288,6 +290,18 @@ test('a live squad room shows what the database says, and nothing personal is se
   await page.evaluate(() => Backend.saveProfile(S));
   await page.evaluate(() => Backend.joinRoom('p1', renderRoomMembers));   // what a realtime event triggers: look again
   await expect(page.locator('.rm-d:visible')).toHaveText(['@ann_real', '@bob_real']);
+  // people: a yes shows the handle, a past squadmate can be endorsed, a block can be undone
+  await page.evaluate(() => closeRoom());
+  const squad = page.locator('#friendList .person');
+  await expect(squad).toHaveCount(2);
+  await expect(squad.nth(1)).toContainText('Casual');
+  await expect(squad.nth(1).getByText('Endorse')).toHaveCount(1);
+  await page.evaluate(() => document.querySelectorAll('.ov.on').forEach(o => o.classList.remove('on')));
+  await squad.first().getByText('Yes', { exact: true }).evaluate(b => b.click());
+  await expect(squad.first()).toContainText('@zed_real');
+  await page.locator('#blockList .btn').evaluate(b => b.click());
+  await expect.poll(() => page.evaluate(() => JSON.stringify(calls))).toContain('["blocks","delete"]');
+  await expect(page.locator('#recGrid')).toContainText('No players to suggest yet');   // never sample people for a real account
   const calls = await page.evaluate(() => JSON.stringify(calls));
   expect(calls).toContain('set_ready');
   expect(calls).not.toContain('ann_real');   // the browser never sends a handle for the database to believe
@@ -302,4 +316,25 @@ test('daily goals show a countdown and start over the next day', async ({ page }
   await expect(page.locator('#questCnt')).toContainText(/^0 of 4, resets in 23:\d\d:\d\d$/);
   await page.evaluate(() => completeQuest('q1'));
   await expect(page.locator('#quest-q1')).toHaveClass(/done/);
+});
+
+test('a lobby keeps its size and voice, a mission can be closed, and an edit can be cancelled', async ({ page }) => {
+  await enterApp(page);
+  await page.evaluate(() => openPost());
+  await expect(page.locator('#postGame .chip')).toHaveCount(await page.evaluate(() => GAMES.length));
+  await page.fill('#postGoal', 'Two player climb');
+  await page.click('#postSize .chip:has-text("2")');
+  await page.click('#postMic .chip:has-text("Mic optional")');
+  await expect(page.locator('#postGoal')).toHaveValue('Two player climb');
+  await page.click('#postSend');
+  expect(await page.evaluate(() => { const p = LFG.find(x => x.title === 'Two player climb'); return [p.slots, p.tags.includes('Mic optional')]; })).toEqual([2, true]);
+  await page.evaluate(() => { document.querySelectorAll('.ov.on').forEach(o => o.classList.remove('on')); addMission({ game: 'CS2', goal: 'Mine to close', desc: '', diff: 2, by: S.name, mine: true }); go('missions'); });
+  await page.click('text=Close mission');
+  await expect(page.getByText('Mine to close', { exact: true }).locator('visible=true')).toHaveCount(1);   // only the toast says it now
+  expect(await page.evaluate(() => LIVE_MISSIONS.length)).toBe(0);
+  const games = await page.evaluate(() => { onboardOpen(true); return S.games.join(); });
+  await page.evaluate(() => { S.games = ['FIFA']; S.name = 'Changed'; });
+  await page.click('#obBack');
+  await expect(page.locator('#onboardOv')).not.toHaveClass(/on/);
+  expect(await page.evaluate(() => S.games.join() + S.name)).toBe(games + (await page.evaluate(() => OB.before.name)));
 });
