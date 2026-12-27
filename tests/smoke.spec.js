@@ -234,6 +234,20 @@ test('every game has a credited photo, a distance map and its own colour', async
   expect(glow).toBe(game);
 });
 
+test('picking a game on Play shows its next lobby, or a way to start one', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => { S.onboarded = true; enterApp(); go('dash');
+    LFG.splice(0, LFG.length, { title: 'Quick cup games', game: 'FIFA', tags: [], slots: 2, filled: 1, expiresAt: Date.now() + 9e5 }); renderLfgFilters(); });
+  await page.click('#playGames [data-game="FIFA"]');
+  await expect(page.locator('#tlDetail h2')).toHaveText('Quick cup games');
+  await page.click('#playGames [data-game="Fortnite"]');
+  await expect(page.locator('#tlDetail h2')).toHaveText('Fortnite');
+  await expect(page.locator('#playGames [aria-pressed=true]')).toHaveCount(1);
+  await page.click('#tlDetail .make');
+  await expect(page.locator('#postOv')).toHaveClass(/on/);
+  expect(await page.evaluate(() => postGameSel)).toBe('Fortnite');
+});
+
 test('the 3D stage draws the hero, the wall and the card under the pointer', async ({ page }) => {
   test.setTimeout(90000);   // CI has no graphics card, so this runs in software
   await page.setViewportSize({ width: 480, height: 400 });
@@ -271,7 +285,9 @@ test('a live squad room shows what the database says, and nothing personal is se
   await page.goto('/index.html');
   await page.waitForFunction(() => LFG.some(p => p.id === 'p1'));
   // another device already took a seat in p1: the database refuses p2 and we land in p1
-  await expect(page.locator('#landing')).toBeHidden();   // signed in, so no front page
+  await page.click('#enterBtn');
+  await page.reload();
+  await expect(page.locator('#landing')).toBeHidden();   // a refresh inside the app skips the front page
   expect(await page.evaluate(() => LFG.length + missionList().length + tourList().length + DECK.length)).toBe(1);   // and nothing made up
   await page.evaluate(() => { window.seated = true;
     joinSquad({ id: 'p2', game: 'Valorant', title: 'Second lobby', tags: [], slots: 5, filled: 1, expiresAt: Date.now() + 9e5 }); });
