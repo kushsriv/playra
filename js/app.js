@@ -1422,7 +1422,8 @@ function applyProfileRow(row){
   S.name=row.name; S.avatar=row.avatar; S.games=row.games||[]; S.langs=row.langs||[];
   S.styles=row.styles||[]; S.goals=row.goals||[]; S.level=row.level; S.xp=row.xp; S.xpNeed=row.xp_need;
   S.quests=row.quests||{}; S.achievements=new Set(row.achievements&&row.achievements.length?row.achievements:['first']);
-  S.onboarded=!!row.onboarded; S.discord=row.discord_handle||''; moodIdx = row.mood_idx||0;
+  S.onboarded=!!(row.onboarded && row.age_bracket);   // accounts from before the age question still have to answer it
+  S.discord=row.discord_handle||''; moodIdx = row.mood_idx||0;
   S.ageBracket=row.age_bracket||''; S.termsVersion=row.terms_version||'';
 }
 

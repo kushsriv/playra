@@ -338,3 +338,14 @@ test('a lobby keeps its size and voice, a mission can be closed, and an edit can
   await expect(page.locator('#onboardOv')).not.toHaveClass(/on/);
   expect(await page.evaluate(() => S.games.join() + S.name)).toBe(games + (await page.evaluate(() => OB.before.name)));
 });
+
+test('an account from before the age question is asked it again, with its card kept', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.evaluate(() => { applyProfileRow({ name: 'Old', games: ['CS2'], level: 3, xp: 0, xp_need: 100, onboarded: true, age_bracket: null }); enterApp(); });
+  await expect(page.locator('#onboardOv')).toHaveClass(/on/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#onboardOv')).toHaveClass(/on/);
+  expect(await page.evaluate(() => S.name + S.games)).toBe('OldCS2');
+  await page.evaluate(() => { applyProfileRow({ name: 'Old', onboarded: true, age_bracket: '18_plus' }); });
+  expect(await page.evaluate(() => S.onboarded)).toBe(true);
+});
