@@ -460,6 +460,7 @@ button.line:hover b{text-decoration:underline;text-underline-offset:4px}
   .side{position:fixed;inset:auto 0 0;height:auto;z-index:30;flex-direction:row;gap:0;padding:4px 4px max(4px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
   .side .logo,.spacer,.side-user,.nav-btn .badge,.kbd{display:none}
   .nav-btn{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:4px;min-height:48px;padding:0}
+  .nav-btn.active{box-shadow:inset 0 3px var(--glow)}
   .nav-btn .txt{font-size:12px;line-height:12px;font-stretch:66%;white-space:nowrap}
   .topbar{padding:0 16px;gap:12px}
   .crumb,#topSignOutBtn{display:none}
