@@ -55,10 +55,11 @@ vec3 march(vec2 uv,float j){
   return vec3(layer(uv,lo),lo);
 }`;
 
-function photoMaterial(name) {
+function photoMaterial(name, brand) {
   return new T.ShaderMaterial({
-    transparent: true, depthTest: false, defines: { STEPS: 30 },
+    transparent: true, depthTest: false, defines: brand ? { STEPS: 30, BRAND: 1 } : { STEPS: 30 },
     uniforms: {
+      brand: { value: brand }, sign: { value: [0, 0, 1, 1] },
       map: { value: tex(url(name)) }, dep: { value: tex(url(name + '-depth')) },
       res: { value: new T.Vector2(1, 1) }, pos: { value: new T.Vector2(.5, .5) }, focus: { value: new T.Vector2(.5, .5) },
       off: { value: new T.Vector2() }, ptr: { value: new T.Vector2(.7, .5) },
@@ -66,7 +67,7 @@ function photoMaterial(name) {
     },
     vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader: `precision highp float;varying vec2 vUv;
-      uniform sampler2D map,dep;uniform vec2 res,pos,focus,off,ptr;uniform float dolly,base,time,haze,lamp,sat,gain,bloom,reveal;uniform vec3 tint;
+      uniform sampler2D map,dep;uniform vec2 res,pos,focus,off,ptr;uniform float dolly,base,time,haze,lamp,sat,gain,bloom,reveal;uniform vec3 tint;uniform sampler2D brand;uniform vec4 sign;
       ${NOISE}${MARCH}
       void main(){
         vec2 img=vec2(textureSize(map,0));
@@ -92,9 +93,17 @@ function photoMaterial(name) {
         c+=haze*smoothstep(.75,0.,h.z)*f*f*(vec3(.10,.115,.14)+c*.5);
         // bright lights spill into the air around them, in their own colour
         vec3 b=texture2D(map,h.xy,5.).rgb;c+=b*b*bloom*max(0.,1.-l*1.3);
+        #ifdef BRAND
+        // the name stands in the hall: the crowd is in front of it and the stage lights fall on it
+        vec2 s=(vUv-sign.xy)/sign.zw-off*.6;
+        float name=texture2D(brand,s).a*step(0.,s.x)*step(s.x,1.)*step(0.,s.y)*step(s.y,1.)*(1.-smoothstep(.34,.42,h.z));
+        #endif
         c*=gain;
         // roll highlights off like film, so screens and lamps keep their detail and hue
         float pk=max(c.r,max(c.g,c.b));if(pk>.62)c*=(.62+.38*(1.-exp((.62-pk)/.55)))/pk;
+        #ifdef BRAND
+        c=mix(c,vec3(.93,.93,.95)+b*.12,name);
+        #endif
         c+=(hash(gl_FragCoord.xy+fract(time)*61.)-.5)*.028;
         float al=reveal>=1.?1.:smoothstep(1.-reveal*1.25-.12,1.-reveal*1.25+.12,h.z);
         gl_FragColor=vec4(c,1.)*al;
@@ -168,52 +177,71 @@ function lean(v, m, t, ax = .03, ay = .02) {
   u.off.value.set((.5 - x) * ax + Math.sin(t * .23) * .004, (.5 - y) * ay + Math.cos(t * .19) * .003);
 }
 
-/* ---------- landing: the arena, then the aisle ---------- */
+/* ---------- landing: the arena, then how it works ---------- */
 const scroller = byId('landing');
 let diving = 0, dive = 0;
 const heroView = addView(document.querySelector('.hero-photo'), v => {
-  const m = photoMaterial('arena'), u = m.uniforms;
+  const el = byId('heroBrand'), pic = document.createElement('canvas'), name = new T.CanvasTexture(pic);
+  const print = () => { const r = el.getBoundingClientRect(), k = 2048 / r.width, g = pic.getContext('2d'), css = getComputedStyle(el);
+    pic.width = 2048; pic.height = Math.round(r.height * k);
+    g.font = `${css.fontWeight} ${parseFloat(css.fontSize) * k}px Archivo`; if ('fontStretch' in g) g.fontStretch = 'expanded';
+    g.letterSpacing = parseFloat(css.letterSpacing) * k + 'px';
+    const box = g.measureText('PLAYRA'), w = box.actualBoundingBoxLeft + box.actualBoundingBoxRight;
+    // fill the plate exactly, whatever the browser made of the font width
+    g.setTransform(pic.width / w, 0, 0, pic.height / box.actualBoundingBoxAscent, 0, 0);
+    g.fillStyle = '#fff'; g.fillText('PLAYRA', box.actualBoundingBoxLeft, box.actualBoundingBoxAscent);
+    name.dispose(); name.needsUpdate = true; };
+  document.fonts.load('800 100px Archivo').then(() => { print(); new ResizeObserver(print).observe(el); });
+  const m = photoMaterial('arena', name), u = m.uniforms;
   u.focus.value.set(.62, .55); u.haze.value = .6; u.lamp.value = 1.4; u.tint.value.set(0xff4655);
   return { draw(dt, t) {
     if (!ready(m)) return false;
     dive = diving ? Math.min(1, dive + dt / .85) : 0;
     const s = clamp(scroller.scrollTop / innerHeight);
     lean(v, m, t, .05, .03);
-    u.pos.value.set(v.w > v.h ? .5 : .78, .5);
+    u.pos.value.set(v.w > v.h ? .5 : .4, .5);
+    const r = el.getBoundingClientRect();
+    u.sign.value = [(r.left - v.box.left) / v.box.width, 1 - (r.bottom - v.box.top) / v.box.height, r.width / v.box.width, r.height / v.box.height];
     u.dolly.value = lerp(u.dolly.value, .05 + s * .42, 1 - Math.exp(-dt * 8)) ;
     if (dive) u.dolly.value = .05 + .93 * dive * dive;
     drawPhoto(m);
   } };
 });
 
-const aisle = document.querySelector('.aisle');
-const steps = aisle ? [...aisle.querySelectorAll('.aisle-step')] : [];
-let aisleAt = 0, aisleStep = -1;
-function aisleProgress() {
-  const r = aisle.getBoundingClientRect();
+const how = document.querySelector('.how');
+const steps = how ? [...how.querySelectorAll('.how-step')] : [];
+let howAt = 0, howStep = -1;
+function howProgress() {
+  const r = how.getBoundingClientRect();
   return clamp(-r.top / Math.max(1, r.height - innerHeight));
 }
 function showStep() {
-  const i = Math.min(steps.length - 1, Math.floor(aisleProgress() * steps.length * .999));
-  if (i === aisleStep) return;
-  if (aisleStep >= 0) window.Sfx?.step?.(i);
-  aisleStep = i;
+  const i = Math.min(steps.length - 1, Math.floor(howProgress() * steps.length * .999));
+  if (i === howStep) return;
+  if (howStep >= 0) window.Sfx?.step?.(i);
+  howStep = i;
   steps.forEach((s, k) => { s.classList.toggle('on', k === i); s.classList.toggle('past', k < i); });
 }
-if (aisle && gl) {
-  aisle.classList.add('pinned');
+if (how && gl) {
+  how.classList.add('pinned');
   scroller.addEventListener('scroll', showStep, { passive: true }); showStep();
 }
-addView(document.querySelector('.aisle-photo'), v => {
-  const m = photoMaterial('aisle'), u = m.uniforms;
-  u.focus.value.set(.485, .5); u.base.value = .4; u.haze.value = .45; u.gain.value = .84; u.lamp.value = .6;
+const FOCUS = { valorant: [.5, .5], rocket: [.6, .55], lol: [.42, .5], cs2: [.47, .5] };
+addView(document.querySelector('.how-photo'), v => {
+  const shots = steps.map(s => { const a = s.dataset.art, m = photoMaterial(a), u = m.uniforms;
+    u.focus.value.set(...FOCUS[a]); u.pos.value.set(...FOCUS[a]); u.base.value = .5; u.haze.value = .35; u.lamp.value = .7; u.tint.value.set(tintOf(a)); return m; });
+  let cur = 0, prev = 0, cut = 1;
+  const put = (i, t, reveal) => { const m = shots[i], u = m.uniforms;
+    lean(v, m, t, .035, .02);
+    u.dolly.value = .2 * clamp(howAt * shots.length - i); u.reveal.value = reveal; drawPhoto(m); };
   return { draw(dt, t) {
-    if (!ready(m)) return false;
-    aisleAt = lerp(aisleAt, aisleProgress(), 1 - Math.exp(-dt * 6));
-    lean(v, m, t, .06, .03);
-    // real distance shrinks as 1/z, so easing the travel keeps the walk even
-    u.dolly.value = .62 * Math.pow(aisleAt, .8);
-    drawPhoto(m);
+    if (!ready(shots[Math.max(0, howStep)])) return false;
+    howAt = lerp(howAt, howProgress(), 1 - Math.exp(-dt * 6));
+    if (howStep !== cur && howStep >= 0) { prev = cur; cur = howStep; cut = 0; stir(1200); }
+    cut = Math.min(1, cut + dt / .9);
+    // the next picture arrives nearest things first, over the last one
+    if (cut < 1) { put(prev, t, 1); gl.autoClear = false; }
+    put(cur, t, cut); gl.autoClear = true;
   } };
 });
 
@@ -448,19 +476,18 @@ function makePass(host, read) {
 
   let run = 0;
   const pass = { flip() { side ^= 1; spinV += 5; }, nudge() { spinV += 7; pts[N].x += .12; }, async print() {
-    const me = ++run, d = read(), [bg, pic] = await Promise.all([img(url(d.art)), d.avatar ? img(d.avatar) : null, document.fonts?.load('700 100px Archivo')]);
+    const me = ++run, d = read(), [pic] = await Promise.all([img(d.avatar || url(d.art)), document.fonts?.load('700 100px Archivo')]);
     if (me !== run) return;
     const x = face.getContext('2d'), r = rough.getContext('2d'), b = back.getContext('2d'), pad = 72;
     const wide = q => { if ('fontStretch' in q) q.fontStretch = 'expanded'; };
-    x.fillStyle = '#101114'; x.fillRect(0, 0, W, Hh); cover(x, bg, 0, 0, W, Hh * .62);
-    let g = x.createLinearGradient(0, Hh * .12, 0, Hh * .62); g.addColorStop(0, 'rgba(16,17,20,.12)'); g.addColorStop(1, '#101114'); x.fillStyle = g; x.fillRect(0, 0, W, Hh * .63);
+    x.fillStyle = '#101114'; x.fillRect(0, 0, W, Hh); cover(x, pic, 0, 0, W, Hh * .62);   // the player's own picture, like any ID card
+    let g = x.createLinearGradient(0, Hh * .3, 0, Hh * .62); g.addColorStop(0, 'rgba(16,17,20,0)'); g.addColorStop(1, '#101114'); x.fillStyle = g; x.fillRect(0, 0, W, Hh * .63);
     g = x.createLinearGradient(0, 0, 0, 300); g.addColorStop(0, 'rgba(16,17,20,.75)'); g.addColorStop(1, 'rgba(16,17,20,0)'); x.fillStyle = g; x.fillRect(0, 0, W, 300);
     // roughness lives in green, metalness in blue
     r.fillStyle = 'rgb(0,96,40)'; r.fillRect(0, 0, W, Hh);
     const both = f => { f(x); f(r); };
     both(q => { wide(q); q.textBaseline = 'alphabetic'; q.fillStyle = q === r ? 'rgb(0,60,220)' : '#f2f2f4'; q.font = '700 46px Archivo,sans-serif'; q.fillText('PLAYRA', pad, 210); });
     x.textAlign = 'right'; x.font = '500 38px Archivo,sans-serif'; x.fillStyle = '#d6d7dc'; x.fillText('Player pass', W - pad, 210); x.textAlign = 'left';
-    if (pic) { x.save(); x.beginPath(); x.roundRect(pad, Hh * .4, 210, 210, 36); x.clip(); cover(x, pic, pad, Hh * .4, 210, 210); x.restore(); }
     let size = 170; x.font = `700 ${size}px Archivo,sans-serif`;
     while (x.measureText(d.name).width > W - pad * 2 && size > 40) { size -= 6; x.font = `700 ${size}px Archivo,sans-serif`; }
     both(q => { q.font = x.font; q.fillStyle = q === r ? 'rgb(0,110,30)' : '#fff'; q.fillText(d.name, pad, Hh * .665); });
@@ -518,15 +545,15 @@ function makePeek() {
   return show;
 }
 
-/* ---------- squad locked: a run down the aisle ---------- */
+/* ---------- squad locked: a run at the stage ---------- */
 function makeRush(host) {
-  let at = 1; const m = gl && photoMaterial('aisle'), u = m?.uniforms;
+  let at = 1; const m = gl && photoMaterial('lol'), u = m?.uniforms;
   const v = addView(host, view => ({ draw(dt, t) {
     if (!ready(m)) return false;
     at = Math.min(1, at + dt / 2.6); lean(view, m, t, .03, .02);
-    u.dolly.value = .7 * (1 - Math.pow(1 - at, 3)); drawPhoto(m);
+    u.dolly.value = .35 * (1 - Math.pow(1 - at, 3)); drawPhoto(m);
   } }));
-  if (u) { u.focus.value.set(.485, .5); u.base.value = .4; u.haze.value = .5; }
+  if (u) { u.focus.value.set(.42, .5); u.base.value = .5; u.haze.value = .5; }
   return v && { go() { at = 0; stir(3000); } };
 }
 
@@ -539,7 +566,7 @@ const Stage = window.Stage = {
 if (gl) {
   document.documentElement.classList.add('has-stage');
   gl.autoClear = true;
-  gl.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); document.documentElement.classList.remove('has-stage'); views.forEach(v => { v.on = false; v.host.classList.remove('live'); }); views.length = 0; });
+  gl.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); document.documentElement.classList.remove('has-stage'); how?.classList.remove('pinned'); views.forEach(v => { v.on = false; v.host.classList.remove('live'); }); views.length = 0; });
   Stage.wall = makeWall(byId('ldWall'), g => window.pickLandingGame(g.name));
   Stage.hubs = makeWall(byId('hubWall'), g => window.pickHub(g.name));
   Stage.landingPass = makePass(byId('ldPass'), () => window.passData('landing'));

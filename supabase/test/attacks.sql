@@ -83,15 +83,47 @@ select ok('no trophy until the whole squad is ready', (select not achievements @
 -- leaving
 select be('bob'); select leave_squad(:post);
 select ok('an unconfirmed seat is given back', (select filled = 2 from lfg_posts));
-select be('eve'); select leave_squad(:post); select ok('a confirmed one stays', (select filled = 2 from lfg_posts));
+select be('eve'); select leave_squad(:post);
+select ok('leaving after ready gives it back too, and shuts the door', (select filled = 1 from lfg_posts) and squad_room(:post) is null);
 select be('cat'); select join_lfg(:post); select set_ready(:post);
 select ok('whole squad ready earns the trophy', (select achievements @> '{clutch}' from profiles));
+
+-- one squad at a time
+\set two '''00000000-0000-0000-0000-000000000002'''
+create function pg_temp.host(id uuid, who text) returns void language sql as $$
+  insert into lfg_posts (id, user_id, author_name, game, title, slots, expires_at) values (id, uid(who), '', 'CS2', 'second', 3, now() + interval '1 hour') $$;
+select be('eve'); select pg_temp.host(:two, 'eve');
+select be('cat'); select ok('the seat you hold is known', (select id = :post from my_seat()));
+select refused('a second squad while seated in one', $$select join_lfg('00000000-0000-0000-0000-000000000002')$$);
+select refused('hosting while seated elsewhere', $$select pg_temp.host(gen_random_uuid(), 'cat')$$);
+select be('eve'), refused('a host sitting in another squad', $$select join_lfg('00000000-0000-0000-0000-000000000001')$$);
+select refused('hosting two squads', $$select pg_temp.host(gen_random_uuid(), 'eve')$$);
+select be('cat'); select leave_squad(:post);
+select ok('after leaving, the next squad takes you', exists (select 1 from join_lfg(:two)));
+select be('bob'); select leave_squad(:two);
+select ok('outsiders cannot close a squad', (select expires_at > now() from lfg_posts where id = :two));
+select be('eve'); select leave_squad(:two);
+select ok('the host leaving closes it', (select expires_at <= now() from lfg_posts where id = :two));
+select be('cat'), ok('and frees everyone in it', not exists (select 1 from my_seat()));
+select ok('coming back starts not ready', (select filled = 2 from join_lfg(:post)) and pg_temp.seen(:post) = '-');
+
+-- achievements are counted from real ready checks
+reset role;
+with s as (insert into squad_sessions (title) select 'old ' || i from generate_series(1, 10) i returning id)
+insert into squad_members (session_id, user_id, ready_at) select s.id, uid(w), now() from s, unnest(array['cat','dan']) w;
+set role authenticated;
+select be('cat'), ok('no trophy before the ready check', (select not achievements @> '{regular}' from profiles where id = uid('cat')));
+select set_ready(:post);
+select ok('ten squads with teammates make a regular', (select achievements @> '{regular}' and not achievements @> '{crew}' from profiles where id = uid('cat')));
 
 -- XP
 select be('dan');
 select award_xp(500, 'free', 'made-up'), award_xp(500, 'free', null);
 select award_xp(500, 'free', 'quest:q4'), award_xp(500, 'free', 'quest:q4');
 select ok('asking for XP gives nothing but the one invite goal', (select xp = 20 and level = 1 from profiles));
+reset role; update xp_events set event_key = 'quest:q4:' || (now() at time zone 'utc')::date - 1 where event_key like 'quest:q4:%'; set role authenticated;
+select award_xp(1, '', 'quest:q4'), award_xp(1, '', 'quest:q4');
+select ok('the next day a goal pays again, once', (select xp = 40 from profiles));
 select refused('writing XP directly', 'update profiles set xp = 99');
 select refused('granting XP', format('select grant_xp(%L, 500, %L, %L)', uid('dan'), '', 'x'));
 select refused('granting a trophy', format('select grant_achievement(%L, %L)', uid('dan'), 'trophy'));
@@ -105,7 +137,7 @@ set role authenticated;
 select be('ann');
 insert into tournaments (game, name, starts_at) select 'CS2', 'Cup', now() where false;
 insert into endorsements (from_user, to_user, trait) values (uid('ann'), uid('eve'), 'Funny');
-select ok('squadmates can endorse and are paid for it', exists (select 1 from xp_events where event_key = 'quest:q2'));
+select ok('squadmates can endorse and are paid for it', exists (select 1 from xp_events where event_key like 'quest:q2:%'));
 select refused('endorsing a stranger', format($$insert into endorsements (from_user, to_user, trait) values (%L, %L, 'Funny')$$, uid('ann'), uid('dan')));
 insert into mission_accepts (mission_id, user_id) select id, uid('ann') from missions;
 select ok('data export works', export_my_data() ? 'profile');

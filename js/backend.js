@@ -47,13 +47,14 @@ const Backend = (() => {
     try{ await client.auth.signOut(); }catch(e){ console.warn('[backend] sign out failed', e); }
   }
 
+  // null means a new player, undefined means we could not ask
   async function loadProfile(userId){
     if(!enabled) return null;
     try{
       const { data, error } = await client.from('profiles').select('*').eq('id', userId).maybeSingle();
       if(error) throw error;
       return data;
-    }catch(e){ console.warn('[backend] loadProfile failed', e); return null; }
+    }catch(e){ console.warn('[backend] loadProfile failed', e); return undefined; }
   }
 
   // level, xp, achievements and the Discord handle are deliberately NOT sent:
@@ -155,19 +156,27 @@ const Backend = (() => {
   }
 
   /* ---- tournaments ---- */
+  function rowToTour(r){
+    const d = new Date(r.starts_at);
+    return { id:r.id, game:r.game, name:r.name, need:r.requirements, prize:r.prize, at:d.getTime(),
+             d:String(d.getDate()), m:d.toLocaleString('en',{month:'short'}), live:true };
+  }
   async function fetchTournaments(){
     if(!enabled) return [];
     try{
-      const { data, error } = await client.from('tournaments').select('*')
+      const { data, error } = await client.from('tournaments').select('*').gte('starts_at', new Date().toISOString())
         .order('starts_at',{ascending:true}).limit(20);
       if(error) throw error;
-      return (data||[]).map(r=>{
-        const d = new Date(r.starts_at);
-        return { id:r.id, game:r.game, name:r.name, need:r.requirements, prize:r.prize,
-                 d:String(d.getDate()).padStart(2,'0'),
-                 m:d.toLocaleString('en',{month:'short'}).toUpperCase(), live:true };
-      });
+      return (data||[]).map(rowToTour);
     }catch(e){ console.warn('[backend] fetchTournaments failed', e); return []; }
+  }
+  async function fetchMyTournaments(){
+    if(!enabled || !currentUser()) return [];
+    try{
+      const { data, error } = await client.from('tournament_registrations').select('tournament_id').eq('user_id', currentUser().id);
+      if(error) throw error;
+      return (data||[]).map(r=>r.tournament_id);
+    }catch(e){ console.warn('[backend] fetchMyTournaments failed', e); return []; }
   }
   // Admin-only by RLS ("admins manage tournaments"). Surfacing this in the
   // app matters because without it the tournaments table can only ever be
@@ -182,10 +191,7 @@ const Backend = (() => {
                   prize:prize||'', starts_at:startsAt })
         .select().single();
       if(error) throw error;
-      const d = new Date(data.starts_at);
-      return { id:data.id, game:data.game, name:data.name, need:data.requirements,
-               prize:data.prize, d:String(d.getDate()).padStart(2,'0'),
-               m:d.toLocaleString('en',{month:'short'}).toUpperCase(), live:true };
+      return rowToTour(data);
     }catch(e){ console.warn('[backend] createTournament failed', e); return null; }
   }
 
@@ -284,7 +290,7 @@ const Backend = (() => {
   function rowToPost(row){
     const expiresAt = new Date(row.expires_at).getTime();
     const mins = Math.max(0, Math.round((expiresAt - Date.now()) / 60000));
-    return { id: row.id, game: row.game, title: row.title, tags: row.tags || [], slots: row.slots, filled: row.filled, mins, expiresAt, live: true, author: row.author_name };
+    return { id: row.id, game: row.game, title: row.title, tags: row.tags || [], slots: row.slots, filled: row.filled, mins, expiresAt, live: true, author: row.author_name, userId: row.user_id, mine: row.user_id === currentUser()?.id };
   }
 
   async function fetchLfgPosts(){
@@ -307,6 +313,7 @@ const Backend = (() => {
     const msg = String(e?.message || '');
     if(msg.includes('RATE_LIMIT')) return 'rate_limited';
     if(msg.includes('MODERATION')) return 'blocked';
+    if(msg.includes('SEATED')) return 'seated';
     return null;
   }
 
@@ -358,7 +365,15 @@ const Backend = (() => {
       if(error) throw error;
       const row = Array.isArray(data) ? data[0] : data;
       return row ? rowToPost(row) : null; // null = post full or expired
-    }catch(e){ console.warn('[backend] joinLfgPost failed', e); return null; }
+    }catch(e){ console.warn('[backend] joinLfgPost failed', e); return classifyDbError(e); }
+  }
+  // the squad this player already sits in, on any device
+  async function fetchMySeat(){
+    try{
+      const { data, error } = await client.rpc('my_seat');
+      if(error) throw error;
+      return data?.[0] ? rowToPost(data[0]) : null;
+    }catch(e){ console.warn('[backend] fetchMySeat failed', e); return null; }
   }
 
   async function fetchProfiles(){
@@ -399,7 +414,7 @@ const Backend = (() => {
   let roomChannel = null;
   let roomPost = null;
   async function joinRoom(postId, onSync){
-    leaveRoom();
+    closeRoom();
     roomPost = postId;
     const look = async () => {
       const { data, error } = await client.rpc('squad_room', { p_post: postId });
@@ -422,11 +437,17 @@ const Backend = (() => {
       return true;
     }catch(e){ console.warn('[backend] setRoomReady failed', e); return false; }
   }
-  // the database keeps your seat if you had pressed ready
-  function leaveRoom(){
+  // stops watching the room; the seat is only given up by leaveSquad
+  function closeRoom(){
     if(roomChannel) client.removeChannel(roomChannel);
-    if(roomPost) client.rpc('leave_squad', { p_post: roomPost }).then(()=>{}, ()=>{});
     roomChannel = roomPost = null;
+  }
+  async function leaveSquad(postId){
+    try{
+      const { error } = await client.rpc('leave_squad', { p_post: postId });
+      if(error) throw error;
+      return true;
+    }catch(e){ console.warn('[backend] leaveSquad failed', e); return false; }
   }
 
   /* Presence is sharded across PRESENCE_SHARDS channels rather than putting
@@ -471,12 +492,11 @@ const Backend = (() => {
   function track(event, props){
     if(!enabled) return;
     try{
-      client.from('analytics_events').insert({
-        user_id: currentUser()?.id || null,
-        session_id: sessionId,
-        event: String(event).slice(0,60),
-        props: props || {}
-      }).then(()=>{}, ()=>{});
+      const send = user_id => client.from('analytics_events').insert({
+        user_id, session_id: sessionId, event: String(event).slice(0,60), props: props || {}
+      });
+      // a new player has no profile row until onboarding ends; count those steps by session
+      send(currentUser()?.id || null).then(r => { if(r?.error?.code === '23503') send(null).then(()=>{}, ()=>{}); }, ()=>{});
     }catch(e){ /* telemetry must never break the app */ }
   }
   async function fetchMetrics(days){
@@ -493,10 +513,10 @@ const Backend = (() => {
     init, onAuthChange, currentUser, signInWithDiscord, signOut,
     loadProfile, saveProfile, fetchLfgPosts, insertLfgPost, subscribeLfg, joinLfgPost, joinPresence,
     fetchProfiles, fetchEndorsementCounts, insertEndorsement, insertReport,
-    joinRoom, setRoomReady, leaveRoom,
+    joinRoom, setRoomReady, closeRoom, leaveSquad, fetchMySeat,
     awardXp, fetchSquadmateIds,
     fetchMissions, insertMission, acceptMission, subscribeMissions,
-    fetchTournaments, registerTournament, createTournament,
+    fetchTournaments, fetchMyTournaments, registerTournament, createTournament,
     fetchBlocks, blockUser, unblockUser,
     fetchReportQueue, banUser,
     exportMyData, deleteMyAccount, reportClientError,

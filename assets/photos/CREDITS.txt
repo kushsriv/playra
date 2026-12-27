@@ -53,8 +53,9 @@ fifa.webp
 OTHER PHOTOGRAPHS (Unsplash)
 Used under the Unsplash License, https://unsplash.com/license
 
+Each av-NAME.webp also has a larger pass-NAME.webp, from the same photograph.
+
 File            Unsplash image id
-aisle.webp      1633545505446-586bf83717f0
 av-bolt.webp    1500674425229-f692875b0ab7
 av-wolf.webp    1590420485404-f86d22b8abf8
 av-arcade.webp  1511512578047-dfb367046420

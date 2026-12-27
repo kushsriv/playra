@@ -17,23 +17,22 @@
 
 <!-- ================= LANDING ================= -->
 <div id="landing" role="region" aria-label="Welcome to PLAYRA">
+  <header class="land-nav">
+    <div class="logo"><svg class="mark" viewBox="0 0 34 14" aria-hidden="true"><path d="M0 14V4a4 4 0 014-4h2a4 4 0 014 4v10zM12 14V4a4 4 0 014-4h2a4 4 0 014 4v10z"/><path class="open" d="M24.75 13.25V4A3.25 3.25 0 0128 .75h2A3.25 3.25 0 0133.25 4v9.25z"/></svg>PLAYRA</div>
+    <nav aria-label="Landing"><a href="#how">How it works</a><a href="#games">Games</a><a href="#pass">Your pass</a></nav>
+    <button class="icon-btn land-sound" id="landSound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path class="waves" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/><path class="cross" d="M16 9l6 6M22 9l-6 6"/></svg></button>
+  </header>
   <section class="hero">
     <div class="hero-photo"><img class="hero-img" src="assets/photos/arena.webp" alt="" width="2400" height="1600" fetchpriority="high"></div>
-    <header class="land-nav">
-      <div class="logo"><svg class="mark" viewBox="0 0 34 14" aria-hidden="true"><path d="M0 14V4a4 4 0 014-4h2a4 4 0 014 4v10zM12 14V4a4 4 0 014-4h2a4 4 0 014 4v10z"/><path class="open" d="M24.75 13.25V4A3.25 3.25 0 0128 .75h2A3.25 3.25 0 0133.25 4v9.25z"/></svg>PLAYRA</div>
-      <nav aria-label="Landing"><a href="#how">How it works</a><a href="#games">Games</a><a href="#pass">Your pass</a></nav>
-      <button class="icon-btn land-sound" id="landSound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path class="waves" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/><path class="cross" d="M16 9l6 6M22 9l-6 6"/></svg></button>
-    </header>
+    <p class="hero-brand" id="heroBrand">PLAYRA</p>
     <div class="hero-copy">
-      <h1 class="landing-title" id="ldTitle"><span class="ln"><span>Your squad is</span></span><span class="ln"><span>one player short</span></span></h1>
-      <div class="ask">
-        <label for="ldGoal">Tonight I want to</label>
-        <select id="ldGoal"></select>
-        <label for="ldGame">in</label>
-        <select id="ldGame"></select>
+      <div class="hero-line">
+        <h1 class="landing-title" id="ldTitle"><span class="ln"><span>Your squad is</span></span><span class="ln"><span>one player short</span></span></h1>
+        <div class="hero-seats" id="heroSeats"></div>
       </div>
-      <div class="hero-seats" id="heroSeats"></div>
-      <div class="hero-actions">
+      <div class="ask">
+        <label class="ask-f"><span>Tonight I want to</span><select id="ldGoal"></select></label>
+        <label class="ask-f ask-game"><img id="askPic" src="assets/photos/arena.webp" alt=""><span>in</span><select id="ldGame"></select></label>
         <button class="btn lg" id="discordBtn" style="display:none">Sign in with Discord</button>
         <button class="btn lg" id="enterBtn">Find my squad</button>
       </div>
@@ -48,14 +47,14 @@
     <div id="ldResults" class="rows cards"></div>
   </section>
 
-  <section class="aisle" id="how" aria-label="How it works">
-    <div class="aisle-pin">
-      <div class="aisle-photo"><img src="assets/photos/aisle.webp" alt="A gaming hall with rows of empty seats" loading="lazy" width="2400" height="1600"></div>
-      <div class="aisle-steps">
-        <article class="aisle-step"><h2>Post the goal, not the game</h2><p>“Need two for Immortal, smokes main” gets answers. Every post counts down and disappears when its lobby starts.</p></article>
-        <article class="aisle-step"><h2>See why someone fits</h2><p>Matches compare games, goals, languages and playstyle, and show you each score.</p></article>
-        <article class="aisle-step"><h2>Ready up, then swap handles</h2><p>Press ready and you swap Discord handles with everyone else who has.</p></article>
-        <article class="aisle-step"><h2>Take the squad to a tournament</h2><p>See which rosters are recruiting, what they need and when they play.</p></article>
+  <section class="how" id="how" aria-label="How it works">
+    <div class="how-pin">
+      <div class="how-photo"></div>
+      <div class="how-steps">
+        <article class="how-step" data-art="valorant"><img src="assets/photos/valorant.webp" alt="" loading="lazy" width="2400" height="1600"><div><h2>Post the goal, not the game</h2><p>“Need two for Immortal, smokes main” gets answers. Every post counts down and disappears when its lobby starts.</p></div></article>
+        <article class="how-step" data-art="rocket"><img src="assets/photos/rocket.webp" alt="" loading="lazy" width="2400" height="1600"><div><h2>See why someone fits</h2><p>Matches compare games, goals, languages and playstyle, and show you each score.</p></div></article>
+        <article class="how-step" data-art="lol"><img src="assets/photos/lol.webp" alt="" loading="lazy" width="2400" height="1600"><div><h2>Ready up, then swap handles</h2><p>Press ready and you swap Discord handles with everyone else who has.</p></div></article>
+        <article class="how-step" data-art="cs2"><img src="assets/photos/cs2.webp" alt="" loading="lazy" width="2400" height="1600"><div><h2>Take the squad to a tournament</h2><p>See which rosters are recruiting, what they need and when they play.</p></div></article>
       </div>
     </div>
   </section>
@@ -308,6 +307,8 @@
   </div>
 </div>
 
+<button class="seat-pill" id="seatPill" hidden><svg class="mark" viewBox="24 0 10 14" aria-hidden="true"><path d="M24 14V4a4 4 0 014-4h2a4 4 0 014 4v10z"/></svg><span>Your seat: <b></b></span><span class="cd"></span></button>
+
 <!-- ============ SQUAD ROOM MODAL ============ -->
 <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="roomTitle" id="roomOv">
   <div class="panel modal">
@@ -316,7 +317,7 @@
     <div class="room-members" id="roomMembers"></div>
     <p class="room-cd">Lobby starts in <b id="roomCd">05:00</b></p>
     <div class="modal-foot">
-      <button class="btn ghost" onclick="closeRoom()">Leave room</button>
+      <button class="btn ghost" id="leaveBtn">Leave squad</button>
       <button class="btn" id="readyBtn">I'm ready</button>
     </div>
   </div>
@@ -324,7 +325,7 @@
 
 <!-- ============ SQUAD LOCKED ============ -->
 <div class="rush" id="rush" role="status" aria-live="assertive">
-  <div class="rush-photo" id="rushPhoto"><img src="assets/photos/aisle.webp" alt="" loading="lazy"></div>
+  <div class="rush-photo" id="rushPhoto"><img src="assets/photos/lol.webp" alt="" loading="lazy"></div>
   <div class="rush-copy"><p id="rushSub"></p><h2 id="rushTitle"></h2><div class="hero-seats" id="rushSeats"></div></div>
 </div>
 
@@ -334,7 +335,7 @@
     <h2 id="postOvT">Post your goal</h2>
     <p class="m-sub">Say what you want to get done and who you still need.</p>
     <label class="f-label">Objective</label>
-    <input class="f-input" id="postGoal" placeholder="e.g. Push Immortal, need a smokes main with a mic">
+    <input class="f-input" id="postGoal" maxlength="90" placeholder="e.g. Push Immortal, need a smokes main with a mic">
     <label class="f-label">Game</label>
     <div class="chip-cloud" id="postGame"></div>
     <label class="f-label">Lobby starts within</label>

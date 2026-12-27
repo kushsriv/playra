@@ -55,6 +55,43 @@ test('leaving a sample room gives the seat back', async ({ page }) => {
   expect(await seats()).toBe(before);
 });
 
+test('one squad at a time: closing the room keeps the seat, only leaving frees you', async ({ page }) => {
+  await enterApp(page);
+  await page.click('button.nav-btn[data-view="lfg"]');
+  const row = game => page.locator('#lfgList .row', { hasText: game });
+  const filled = game => page.evaluate(g => LFG.find(p => p.game === g).filled, game);
+  const other = await filled('Minecraft');
+  await row('Valorant').locator('.btn.take').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#seatPill')).toBeVisible();
+
+  await row('Minecraft').locator('.btn.take').click();          // a second squad
+  await expect(page.locator('#roomSub')).toContainText('Valorant');   // puts you back in the first
+  expect(await filled('Minecraft')).toBe(other);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => openPost());                        // hosting is a second squad too
+  await expect(page.locator('#postOv')).not.toHaveClass(/on/);
+
+  await page.click('#leaveBtn');
+  await expect(page.locator('#seatPill')).toBeHidden();
+  await row('Minecraft').locator('.btn.take').click();
+  await expect(page.locator('#roomSub')).toContainText('Minecraft');
+  expect(await filled('Minecraft')).toBe(other + 1);
+});
+
+test('blocked players leave every list, and an invite pays once', async ({ page }) => {
+  await enterApp(page);
+  const r = await page.evaluate(() => {
+    addLfgPost({ id: 'z', userId: 'bad', game: 'CS2', title: 'Hidden', tags: [], slots: 5, filled: 1, expiresAt: Date.now() + 9e5 });
+    DECK = [{ ...SWIPES[0], id: 'bad' }, ...SWIPES.slice(1)]; deckIdx = 1;
+    BLOCKED.add('bad'); dropBlocked();
+    addLfgPost({ id: 'y', userId: 'bad', game: 'CS2', title: 'Hidden', tags: [], slots: 5, filled: 1, expiresAt: Date.now() + 9e5 });
+    const xp = () => S.level * 1e6 + S.xp; inviteRec(SWIPES[2]); const once = xp(); inviteRec(SWIPES[2]);
+    return { posts: LFG.filter(p => p.title === 'Hidden').length, top: DECK[deckIdx].n, paidTwice: xp() !== once };
+  });
+  expect(r).toEqual({ posts: 0, top: 'Draco', paidTwice: false });
+});
+
 test('board search filters, and undo brings a skipped duo back', async ({ page }) => {
   await enterApp(page);
   await page.click('button.nav-btn[data-view="lfg"]');
@@ -194,6 +231,8 @@ test('every game has a credited photo, a distance map and its own colour', async
     for (const f of [g.art, `${g.art}-depth`]) expect((await request.get(`/assets/photos/${f}.webp`)).ok()).toBe(true);
   }
   expect(new Set(games.map(g => g.tint)).size).toBe(games.length);
+  // the gamer card prints the player's picture large, so each one needs its big version
+  for (const [f] of await page.evaluate(() => Object.values(AVATARS))) for (const k of ['av', 'pass']) expect((await request.get(`/assets/photos/${k}-${f}.webp`)).ok()).toBe(true);
   await page.evaluate(() => { S.onboarded = true; enterApp(); go('lfg'); });
   await page.locator('#lfgList .row').first().hover();
   const { game, glow } = await page.evaluate(() => ({ game: document.querySelector('#lfgList .row').style.getPropertyValue('--tint'), glow: document.documentElement.style.getPropertyValue('--glow') }));
@@ -222,7 +261,7 @@ test('a live squad room shows what the database says, and nothing personal is se
     window.calls = []; let ready = false;
     const row = { id:'${me}', name:'Ann', avatar:'', games:['CS2'], langs:[], styles:[], goals:[], level:1, xp:0, xp_need:100, onboarded:true, discord_handle:'ann_real', age_bracket:'18_plus' };
     const post = { id:'p1', user_id:'x', author_name:'Bob', game:'CS2', title:'Live lobby', tags:[], slots:5, filled:2, expires_at:new Date(Date.now()+9e5).toISOString() };
-    const rpc = { join_lfg:()=>[post], find_players:()=>[], award_xp:()=>row, set_ready:()=>{ ready = true; },
+    const rpc = { my_seat:()=>window.seated ? [post] : [], join_lfg:()=>[post], find_players:()=>[], award_xp:()=>row, set_ready:()=>{ ready = true; },
       squad_room:()=>({ session:'s1', members:[{ key:'${me}', name:'Ann', ready, discord: ready ? 'ann_real' : null }, { key:'b', name:'Bob', ready:true, discord: ready ? 'bob_real' : null }] }) };
     const query = (table, data) => new Proxy({}, { get:(_, k) => k === 'then' ? (ok => ok({ data, error:null }))
       : (...a) => { calls.push([table, k, ...a]); return query(table, k === 'maybeSingle' ? row : data); } });
@@ -230,11 +269,19 @@ test('a live squad room shows what the database says, and nothing personal is se
     window.supabase = { createClient:()=>({
       auth:{ getSession:async()=>({ data:{ session:{ user:{ id:'${me}', user_metadata:{ full_name:'ann_real' } } } } }), onAuthStateChange(){} },
       from:t=>query(t, t === 'lfg_posts' ? [post] : []), channel:()=>channel, removeChannel(){},
-      rpc:async(n, a)=>{ calls.push([n, a]); return { data: rpc[n]?.() ?? null, error:null }; } }) };` }));
+      rpc:async(n, a)=>{ calls.push([n, a]); if (window.seated && n === 'join_lfg') return { data:null, error:{ message:'SEATED: leave your squad first' } }; return { data: rpc[n]?.() ?? null, error:null }; } }) };` }));
   await page.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "window.PLAYRA_CONFIG={SUPABASE_URL:'http://x',SUPABASE_ANON_KEY:'x'}" }));
   await page.goto('/index.html');
   await page.waitForFunction(() => LFG.some(p => p.id === 'p1'));
-  await page.evaluate(() => { enterApp(); joinSquad(LFG.find(p => p.id === 'p1')); });
+  // another device already took a seat in p1: the database refuses p2 and we land in p1
+  await page.evaluate(() => { enterApp(); window.seated = true;
+    joinSquad({ id: 'p2', game: 'Valorant', title: 'Second lobby', tags: [], slots: 5, filled: 1, expiresAt: Date.now() + 9e5 }); });
+  await expect(page.locator('#roomTitle')).toHaveText('Live lobby');
+  // the host closes it: the room goes away and the seat is free
+  await page.evaluate(() => { window.seated = false; updateLfgPost({ ...mySeat, expiresAt: Date.now() - 1 }); });
+  await expect(page.locator('#roomOv')).not.toHaveClass(/on/);
+  await expect(page.locator('#seatPill')).toBeHidden();
+  await page.evaluate(() => joinSquad({ id: 'p1', game: 'CS2', title: 'Live lobby', tags: [], slots: 5, filled: 1, expiresAt: Date.now() + 9e5 }));
   await expect(page.locator('#roomMembers .rm')).toHaveCount(2);
   await expect(page.locator('.rm-d:visible')).toHaveCount(0);
   await page.click('#readyBtn');
@@ -244,4 +291,15 @@ test('a live squad room shows what the database says, and nothing personal is se
   const calls = await page.evaluate(() => JSON.stringify(calls));
   expect(calls).toContain('set_ready');
   expect(calls).not.toContain('ann_real');   // the browser never sends a handle for the database to believe
+});
+
+test('daily goals show a countdown and start over the next day', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-05-01T23:59:00Z') });
+  await enterApp(page);
+  await page.evaluate(() => completeQuest('q1'));
+  await expect(page.locator('#questCnt')).toContainText(/^1 of 4, resets in 0:\d\d$/);
+  await page.clock.runFor(61_000);
+  await expect(page.locator('#questCnt')).toContainText(/^0 of 4, resets in 23:\d\d:\d\d$/);
+  await page.evaluate(() => completeQuest('q1'));
+  await expect(page.locator('#quest-q1')).toHaveClass(/done/);
 });

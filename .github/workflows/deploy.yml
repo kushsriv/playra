@@ -56,7 +56,7 @@ jobs:
           code=$(curl -s -o version.txt -w '%{http_code}' --max-time 20 -X POST \
             -H "apikey: $SUPABASE_ANON_KEY" "$SUPABASE_URL/rest/v1/rpc/schema_version" || true)
           version=$(cat version.txt 2>/dev/null || true); rm -f version.txt
-          if [ "$code" = 404 ] || { [ "$code" = 200 ] && [ "$version" != 2 ]; }; then
+          if [ "$code" = 404 ] || { [ "$code" = 200 ] && [ "$version" != 3 ]; }; then
             echo "::error::The database is out of date. Paste supabase/schema.sql into the Supabase SQL Editor, run it, then re-run this job."
             exit 1
           fi
