@@ -199,3 +199,19 @@ test('every game has a credited photo, a distance map and its own colour', async
   const { game, glow } = await page.evaluate(() => ({ game: document.querySelector('#lfgList .row').style.getPropertyValue('--tint'), glow: document.documentElement.style.getPropertyValue('--glow') }));
   expect(glow).toBe(game);
 });
+
+test('the 3D stage draws the hero, the wall and the card under the pointer', async ({ page }) => {
+  test.setTimeout(90000);   // CI has no graphics card, so this runs in software
+  await page.setViewportSize({ width: 480, height: 400 });
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto('/?3d');
+  await expect(page.locator('html')).toHaveClass(/has-stage/);
+  await expect(page.locator('.hero-photo')).toHaveClass(/live/, { timeout: 25000 });
+  await page.locator('#ldWall').scrollIntoViewIfNeeded();
+  await expect(page.locator('#ldWall')).toHaveClass(/live/, { timeout: 25000 });
+  await page.evaluate(() => { S.onboarded = true; enterApp(); go('lfg'); });
+  await page.locator('#lfgList .row').first().hover();
+  await expect(page.locator('#lfgList .row').first()).toHaveClass(/live/, { timeout: 25000 });
+  expect(errors).toEqual([]);
+});

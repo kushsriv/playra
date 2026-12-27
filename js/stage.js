@@ -1,7 +1,7 @@
 /* PLAYRA stage: the 3D parts. Every picture is a real photograph with a distance
    map, so the camera can lean and travel inside it. One renderer draws all the
    views and copies each into its own 2D canvas, which keeps them in step with
-   scrolling. Without WebGL, or with reduced motion, the plain photos stay. */
+   scrolling. Without WebGL or a graphics card, or with reduced motion, the plain photos stay. */
 import * as T from './vendor/three.module.min.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -14,6 +14,9 @@ let gl = null;
 if (!calm) {
   try { gl = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' }); }
   catch (e) { gl = null; }
+  // no working graphics card: the 3D would crawl, so keep the photos (?3d forces it, for tests)
+  const c = gl?.getContext(), info = c?.getExtension('WEBGL_debug_renderer_info');
+  if (c && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(c.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : c.RENDERER)) && !new URLSearchParams(location.search).has('3d')) { gl.dispose(); gl.forceContextLoss(); gl = null; }
 }
 
 const loader = new T.TextureLoader();
