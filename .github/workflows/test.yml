@@ -23,6 +23,11 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run end-to-end tests
         run: npx playwright test
+      - name: Attack the database rules
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres createuser --superuser "$USER"
+          supabase/test/run.sh
       - name: Upload report on failure
         if: failure()
         uses: actions/upload-artifact@v4

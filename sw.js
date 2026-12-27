@@ -1,4 +1,4 @@
-const CACHE = 'playra-v16';
+const CACHE = 'playra-v19';
 const SHELL = ['./', './index.html', './css/styles.css', './js/config.js', './js/backend.js', './js/app.js', './manifest.json', './icon.svg', './terms.html', './privacy.html', './legal.css', './assets/archivo.woff2', './js/stage.js', './js/vendor/three.module.min.js', './assets/photos/arena.webp', './assets/photos/arena-depth.webp'];
 
 self.addEventListener('install', e => {
@@ -13,22 +13,23 @@ self.addEventListener('activate', e => {
   self.clients.claim();
 });
 
-// Same-origin static assets only, stale-while-revalidate: serve the cached
-// copy instantly, refresh it in the background so deploys propagate on the
-// next load. Cross-origin requests (Supabase API/realtime, CDN, fonts) are
-// never intercepted — caching live API data would serve stale LFG posts.
+// Pages, scripts and styles come from the network first, so a deploy is live at
+// once and an old script never meets a new page; the cache is for being offline.
+// Photos, fonts and vendor files come from the cache and refresh behind it.
+// Cross-origin requests (Supabase, CDN) are never touched.
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  if (new URL(e.request.url).origin !== self.location.origin) return;
-  e.respondWith(
-    caches.open(CACHE).then(cache =>
-      cache.match(e.request).then(cached => {
-        const refresh = fetch(e.request).then(res => {
-          if (res && res.ok) cache.put(e.request, res.clone());
-          return res;
-        }).catch(() => cached || Response.error());
-        return cached || refresh;
-      })
-    )
-  );
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const fresh = e.request.mode === 'navigate' || (/\.(html|js|css|json)$/.test(url.pathname) && !url.pathname.includes('/vendor/'));
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const load = async () => {
+      const res = await fetch(e.request, fresh ? { cache: 'no-cache' } : undefined);
+      if (res.status === 200) await cache.put(e.request, res.clone());
+      return res;
+    };
+    const kept = await cache.match(e.request, { ignoreSearch: fresh });
+    if (!fresh && kept) { e.waitUntil(load().catch(() => {})); return kept; }
+    return load().catch(() => kept || Response.error());
+  })());
 });

@@ -33,8 +33,8 @@ stays on your machine only.
 - Real LFG posts, visible to every visitor and updated live via realtime
 - Joining a squad fills its slots live on every connected client
 - **Real squad rooms**: players who join the same post see each other,
-  ready-checks sync in realtime, and when everyone is ready each member's
-  Discord handle is revealed (click to copy) so the squad can actually
+  ready-checks sync in realtime, and players who have both pressed ready see
+  each other's Discord handle (click to copy) so the squad can actually
   connect — this is the product's core handoff
 - A "🟢 N LIVE" presence badge showing how many operators are actually connected
 
@@ -49,9 +49,11 @@ stays on your machine only.
 
 1. Open **SQL Editor → New query** in your Supabase dashboard.
 2. Paste the contents of [`supabase/schema.sql`](supabase/schema.sql) and run it.
-   This creates `profiles`, `lfg_posts`, and `endorsements` tables with row-level
-   security policies and enables realtime on `lfg_posts`. It's idempotent — safe to
-   re-run if you change something later.
+   This creates every table with its row-level security policies and enables
+   realtime. It's safe to re-run, and you must re-run it whenever that file
+   changes, before merging: the deploy stops if the database is behind.
+3. Changing the file? `supabase/test/run.sh` loads it into a local Postgres and
+   attacks it as a dishonest player. CI runs the same script.
 
 ## 3. Register a Discord OAuth app
 
@@ -113,7 +115,8 @@ Open `http://localhost:8080`, click **Sign in with Discord**, and confirm:
   window signed in as a different Discord account
 - joining that post from the second window fills a slot on both screens
 - both windows land in the same squad room, see each other, and when both
-  press READY the Discord handles appear
+  press READY the Discord handles appear (this also proves realtime works, which
+  no automated test here covers)
 - refreshing keeps you signed in and restores your Gamer Card
 
 ## Notes / limits of this integration

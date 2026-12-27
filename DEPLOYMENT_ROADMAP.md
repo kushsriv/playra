@@ -16,8 +16,8 @@ against a real PostgreSQL 16 instance (not just eyeballed).
 **Integrity (was the biggest hole)**
 - **XP/level is now server-owned.** `guard_profile_progression` rejects any
   client write to `level`/`xp`/`xp_need`/`achievements`/`is_admin`/
-  `banned_until`; `award_xp()` is the only door, with a 500/award cap, a
-  5000/24h cap, and `event_key` idempotency so replays can't double-pay.
+  `banned_until`. The database pays XP itself when it sees the deed, once per
+  deed and at most 500 a day; no client call can ask for any.
   Previously anyone could set `level: 999` from devtools.
 - **Endorsements now require a shared squad.** `squad_sessions` /
   `squad_members` record who actually played together, and a trigger rejects

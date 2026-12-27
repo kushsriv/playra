@@ -29,9 +29,12 @@ alter table public.profiles add column if not exists discord_handle text not nul
 alter table public.profiles enable row level security;
 
 drop policy if exists "profiles are viewable by everyone" on public.profiles;
-create policy "profiles are viewable by everyone"
+drop policy if exists "profiles are readable by their owner" on public.profiles;
+-- A row holds the Discord handle, age bracket and moderation flags, so only its
+-- owner reads it. Everyone else gets find_players() or squad_room() below.
+create policy "profiles are readable by their owner"
   on public.profiles for select
-  using (true);
+  using (auth.uid() = id);
 
 drop policy if exists "users can insert their own profile" on public.profiles;
 create policy "users can insert their own profile"
@@ -73,11 +76,8 @@ create policy "authenticated users can post lfg"
   to authenticated
   with check (auth.uid() = user_id);
 
+-- seats and author are the database's to change, so nobody edits a post directly
 drop policy if exists "users can update their own lfg posts" on public.lfg_posts;
-create policy "users can update their own lfg posts"
-  on public.lfg_posts for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
 
 drop policy if exists "users can delete their own lfg posts" on public.lfg_posts;
 create policy "users can delete their own lfg posts"
@@ -86,26 +86,35 @@ create policy "users can delete their own lfg posts"
 
 create index if not exists lfg_posts_expires_at_idx on public.lfg_posts (expires_at);
 
--- ============ JOINING ============
--- Joining someone else's post can't be a plain UPDATE (RLS restricts that
--- to the owner), so it goes through a definer function that increments the
--- filled count atomically and never past the slot cap or an expired post.
-create or replace function public.join_lfg(post_id uuid)
-returns setof public.lfg_posts
-language sql
+-- ============ POSTING ============
+-- The client picks game, title, tags, slots and a start time. The rest is ours.
+create or replace function public.clean_lfg_post()
+returns trigger
+language plpgsql
 security definer
 set search_path = public
 as $$
-  update public.lfg_posts
-     set filled = least(slots, filled + 1)
-   where id = post_id
-     and expires_at > now()
-     and filled < slots
-  returning *;
+begin
+  if auth.uid() is not null then
+    perform pg_advisory_xact_lock(hashtextextended(new.user_id::text, 0));
+    if exists (select 1 from public.my_seat()) then raise exception 'SEATED: leave your squad first'; end if;
+  end if;
+  new.created_at := now();
+  new.filled     := 1;
+  new.title      := left(new.title, 90);
+  new.tags       := new.tags[1:6];
+  new.slots      := greatest(2, least(10, new.slots));
+  new.expires_at := least(new.expires_at, now() + interval '4 hours');
+  new.author_name := (select name from public.profiles where id = new.user_id);
+  return new;
+end;
 $$;
 
-revoke all on function public.join_lfg(uuid) from public;
-grant execute on function public.join_lfg(uuid) to authenticated;
+-- triggers fire in name order, so this runs before the rate limit reads created_at
+drop trigger if exists lfg_clean on public.lfg_posts;
+create trigger lfg_clean
+  before insert on public.lfg_posts
+  for each row execute function public.clean_lfg_post();
 
 -- ============ ENDORSEMENTS ============
 -- One row per (endorser, target, trait). A player can give the same trait
@@ -372,8 +381,57 @@ create trigger profile_progression_guard
   before insert or update on public.profiles
   for each row execute function public.guard_profile_progression();
 
--- The only way XP moves. Caps a single award, caps the rolling 24h total, and
--- treats event_key as an idempotency key so a replayed request can't double-pay.
+-- The only way XP moves, and no client can call it: every award is made by the
+-- function or trigger that saw the deed happen. The key makes it pay once.
+create or replace function public.grant_xp(p_user uuid, p_amount int, p_reason text, p_key text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  prof public.profiles;
+begin
+  select * into prof from public.profiles where id = p_user for update;
+  -- posting is a real deed but a free one, so the daily cap is what stops farming
+  if not found or p_amount + (select coalesce(sum(e.amount), 0) from public.xp_events e
+       where e.user_id = p_user and e.created_at > now() - interval '24 hours') > 500 then
+    return;
+  end if;
+
+  insert into public.xp_events (user_id, event_key, amount, reason)
+  values (p_user, p_key, p_amount, p_reason)
+  on conflict (user_id, event_key) where event_key is not null do nothing;
+  if not found then return; end if;
+
+  prof.xp := prof.xp + p_amount;
+  while prof.xp >= prof.xp_need loop
+    prof.xp := prof.xp - prof.xp_need;
+    prof.level := prof.level + 1;
+    prof.xp_need := greatest(100, round(prof.xp_need * 1.35)::int);
+  end loop;
+  update public.profiles set xp = prof.xp, level = prof.level, xp_need = prof.xp_need where id = p_user;
+end;
+$$;
+
+create or replace function public.grant_achievement(p_user uuid, p_ach text)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  update public.profiles set achievements = achievements || p_ach
+   where id = p_user and not achievements @> array[p_ach];
+$$;
+
+-- Goals can be done again every day, and the day turns over at 00:00 UTC.
+create or replace function public.goal_key(p_goal text)
+returns text language sql stable as
+$$ select 'quest:' || p_goal || ':' || (now() at time zone 'utc')::date $$;
+
+-- The site calls this after a deed to pick up the new totals. What the caller
+-- claims to have earned is ignored, except the invite goal: invites have
+-- no row anywhere to check, so it is taken on trust, once a day, for 20 XP.
 create or replace function public.award_xp(p_amount int, p_reason text default '', p_event_key text default null)
 returns public.profiles
 language plpgsql
@@ -381,83 +439,21 @@ security definer
 set search_path = public
 as $$
 declare
-  uid uuid := auth.uid();
   prof public.profiles;
-  day_total int;
 begin
-  if uid is null then raise exception 'AUTH: sign in required'; end if;
-  if public.is_banned(uid) then raise exception 'BANNED: account suspended'; end if;
-  if p_amount is null or p_amount <= 0 or p_amount > 500 then
-    raise exception 'PROGRESSION: invalid xp amount';
+  if auth.uid() is null then raise exception 'AUTH: sign in required'; end if;
+  if p_event_key = 'quest:q4' then
+    perform public.grant_xp(auth.uid(), 20, 'Goal done: invite', public.goal_key('q4'));
   end if;
-
-  select coalesce(sum(e.amount), 0) into day_total
-    from public.xp_events e
-   where e.user_id = uid and e.created_at > now() - interval '24 hours';
-  if day_total + p_amount > 5000 then
-    raise exception 'PROGRESSION: daily xp cap reached';
-  end if;
-
-  insert into public.xp_events (user_id, event_key, amount, reason)
-  values (uid, p_event_key, p_amount, p_reason)
-  on conflict (user_id, event_key) where event_key is not null do nothing;
-
-  -- already awarded under this key: hand back the current profile untouched
-  if not found then
-    select * into prof from public.profiles where id = uid;
-    return prof;
-  end if;
-
-  perform set_config('playra.trusted', 'on', true);
-
-  update public.profiles
-     set xp = xp + p_amount, updated_at = now()
-   where id = uid
-  returning * into prof;
-
-  while prof.xp >= prof.xp_need loop
-    update public.profiles
-       set xp = xp - xp_need,
-           level = level + 1,
-           xp_need = greatest(100, round(xp_need * 1.35)::int)
-     where id = uid
-    returning * into prof;
-  end loop;
-
+  select * into prof from public.profiles where id = auth.uid();
   return prof;
 end;
 $$;
+
+drop function if exists public.unlock_achievement(text);
 
 revoke all on function public.award_xp(int, text, text) from public;
 grant execute on function public.award_xp(int, text, text) to authenticated;
-
--- Achievements are server-owned too, so unlocking one needs its own door.
-create or replace function public.unlock_achievement(p_ach text)
-returns public.profiles
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  uid uuid := auth.uid();
-  prof public.profiles;
-begin
-  if uid is null then raise exception 'AUTH: sign in required'; end if;
-  if p_ach is null or length(p_ach) = 0 or length(p_ach) > 40 then
-    raise exception 'PROGRESSION: invalid achievement';
-  end if;
-  perform set_config('playra.trusted', 'on', true);
-  update public.profiles
-     set achievements = (select array(select distinct unnest(achievements || p_ach))),
-         updated_at = now()
-   where id = uid
-  returning * into prof;
-  return prof;
-end;
-$$;
-
-revoke all on function public.unlock_achievement(text) from public;
-grant execute on function public.unlock_achievement(text) to authenticated;
 
 -- ============ SQUAD SESSIONS ============
 -- Squad rooms used to be realtime presence and nothing else: refresh the page
@@ -487,31 +483,143 @@ create index if not exists squad_members_user_idx on public.squad_members (user_
 alter table public.squad_sessions enable row level security;
 alter table public.squad_members enable row level security;
 
+alter table public.squad_members add column if not exists ready_at timestamptz;
+-- Someone who played and left gives the seat back but can still be endorsed.
+alter table public.squad_members add column if not exists left_at timestamptz;
+
+-- a policy on squad_members that reads squad_members is infinite recursion, which
+-- Postgres refuses, so the lookup lives in a definer function
+create or replace function public.in_squad(p_session uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (select 1 from public.squad_members
+                  where session_id = p_session and user_id = auth.uid());
+$$;
+
 drop policy if exists "squad sessions readable by members" on public.squad_sessions;
 create policy "squad sessions readable by members"
   on public.squad_sessions for select
-  using (
-    public.is_admin(auth.uid())
-    or exists (select 1 from public.squad_members m
-                where m.session_id = squad_sessions.id and m.user_id = auth.uid())
-  );
+  using (public.is_admin(auth.uid()) or public.in_squad(id));
 
 drop policy if exists "squad membership readable by teammates" on public.squad_members;
 create policy "squad membership readable by teammates"
   on public.squad_members for select
-  using (
-    public.is_admin(auth.uid())
-    or user_id = auth.uid()
-    or exists (select 1 from public.squad_members mine
-                where mine.session_id = squad_members.session_id
-                  and mine.user_id = auth.uid())
-  );
+  using (public.is_admin(auth.uid()) or public.in_squad(session_id));
 
--- Writes go exclusively through join_squad_session() below, so there are no
--- INSERT policies here on purpose — a client cannot fabricate a shared session
+-- Writes go exclusively through join_lfg, set_ready and leave_squad, so there are
+-- no INSERT policies here on purpose: a client cannot fabricate a shared session
 -- (and therefore cannot fabricate the right to endorse someone).
-create or replace function public.join_squad_session(p_post_id uuid, p_name text default '')
-returns uuid
+drop function if exists public.join_squad_session(uuid, text);
+
+-- ============ JOINING ============
+-- A seat is a squad_members row nobody has left, and filled is the number of
+-- them. A player holds one seat in one squad until they leave or its lobby
+-- starts; hosting counts. Asking again returns the same seat. No row back means
+-- the squad is full, over or gone.
+create or replace function public.my_seat()
+returns setof public.lfg_posts
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.* from public.lfg_posts p
+   where p.expires_at > now() and (p.user_id = auth.uid() or exists (
+     select 1 from public.squad_members m join public.squad_sessions s on s.id = m.session_id
+      where s.post_id = p.id and m.user_id = auth.uid() and m.left_at is null))
+   order by p.created_at desc limit 1;
+$$;
+revoke all on function public.my_seat() from public, anon;
+grant execute on function public.my_seat() to authenticated;
+
+create or replace function public.join_lfg(post_id uuid)
+returns setof public.lfg_posts
+language plpgsql
+security definer
+set search_path = public
+as $$
+#variable_conflict use_column
+declare
+  uid uuid := auth.uid();
+  post public.lfg_posts;
+  sid uuid;
+begin
+  if uid is null then raise exception 'AUTH: sign in required'; end if;
+  if public.is_banned(uid) then raise exception 'BANNED: account suspended'; end if;
+
+  -- two joins sent at once by the same player take turns, so the second sees the first
+  perform pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+  -- and this one makes two players racing for the last seat take turns
+  select * into post from public.lfg_posts
+   where id = join_lfg.post_id and expires_at > now() for update;
+  if not found then return; end if;
+
+  insert into public.squad_sessions (post_id, game, title)
+  values (post.id, post.game, post.title)
+  on conflict (post_id) where post_id is not null do nothing;
+  select id into sid from public.squad_sessions where post_id = post.id;
+  insert into public.squad_members (session_id, user_id, name)
+  values (sid, post.user_id, post.author_name) on conflict do nothing;
+
+  if not exists (select 1 from public.squad_members where session_id = sid and user_id = uid and left_at is null) then
+    if exists (select 1 from public.my_seat()) then raise exception 'SEATED: leave your squad first'; end if;
+    if (select count(*) from public.squad_members where session_id = sid and left_at is null) >= post.slots then return; end if;
+    insert into public.squad_members (session_id, user_id, name)
+    select sid, uid, name from public.profiles where id = uid
+    on conflict (session_id, user_id) do update set left_at = null, ready_at = null, joined_at = now();
+    if not found then raise exception 'AUTH: finish your gamer card first'; end if;
+    perform public.grant_xp(uid, 40, 'Took a seat', 'seat:' || sid);
+    perform public.grant_xp(uid, 40, 'Goal done: take a seat', public.goal_key('q1'));
+  end if;
+
+  return query select * from public.count_seats(post.id);
+end;
+$$;
+
+create or replace function public.count_seats(p_post uuid)
+returns setof public.lfg_posts
+language sql
+security definer
+set search_path = public
+as $$
+  update public.lfg_posts p
+     set filled = (select least(p.slots, count(*)) from public.squad_members m
+                     join public.squad_sessions s on s.id = m.session_id
+                    where s.post_id = p.id and m.left_at is null)
+   where p.id = p_post
+  returning *;
+$$;
+
+revoke all on function public.join_lfg(uuid) from public;
+grant execute on function public.join_lfg(uuid) to authenticated;
+
+-- Everything the room shows, for someone sitting in it. A handle is only handed
+-- over between two players who have both pressed ready.
+create or replace function public.squad_room(p_post uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object('session', s.id, 'members', (
+      select jsonb_agg(jsonb_build_object(
+               'key', m.user_id, 'name', p.name, 'avatar', p.avatar, 'ready', m.ready_at is not null,
+               'discord', case when me.ready_at is not null and m.ready_at is not null then p.discord_handle end)
+             order by m.joined_at, m.user_id)
+        from public.squad_members m join public.profiles p on p.id = m.user_id
+       where m.session_id = s.id and m.left_at is null))
+    from public.squad_sessions s
+    join public.squad_members me on me.session_id = s.id and me.user_id = auth.uid() and me.left_at is null
+   where s.post_id = p_post and not public.is_banned(auth.uid());
+$$;
+
+create or replace function public.set_ready(p_post uuid)
+returns void
 language plpgsql
 security definer
 set search_path = public
@@ -519,31 +627,67 @@ as $$
 declare
   uid uuid := auth.uid();
   sid uuid;
-  post public.lfg_posts;
+  mate record;
 begin
-  if uid is null then raise exception 'AUTH: sign in required'; end if;
   if public.is_banned(uid) then raise exception 'BANNED: account suspended'; end if;
-
-  select * into post from public.lfg_posts where id = p_post_id;
-  if post.id is null then raise exception 'NOT_FOUND: no such LFG post'; end if;
-
-  select id into sid from public.squad_sessions where post_id = p_post_id;
-  if sid is null then
-    insert into public.squad_sessions (post_id, game, title)
-    values (p_post_id, post.game, post.title)
-    returning id into sid;
+  -- the lock lets the last two players to press ready see each other
+  select id into sid from public.squad_sessions where post_id = p_post for update;
+  if not exists (select 1 from public.squad_members where session_id = sid and user_id = uid and left_at is null) then
+    raise exception 'GONE: you are not in that squad';
   end if;
-
-  insert into public.squad_members (session_id, user_id, name)
-  values (sid, uid, coalesce(nullif(p_name, ''), 'Operator'))
-  on conflict (session_id, user_id) do update set name = excluded.name;
-
-  return sid;
+  update public.squad_members set ready_at = now() where session_id = sid and user_id = uid and ready_at is null;
+  if not found then return; end if;   -- pressing it again tomorrow is not a new ready check
+  perform public.grant_xp(uid, 25, 'Goal done: ready check', public.goal_key('q3'));
+  for mate in
+    select a.user_id, count(distinct a.session_id) as squads, count(distinct b.user_id) as players
+      from public.squad_members a
+      join public.squad_members b on b.session_id = a.session_id and b.user_id <> a.user_id and b.ready_at is not null
+     where a.ready_at is not null
+       and a.user_id in (select user_id from public.squad_members where session_id = sid)
+     group by a.user_id
+  loop
+    if mate.squads >= 10 then perform public.grant_achievement(mate.user_id, 'regular'); end if;
+    if mate.players >= 25 then perform public.grant_achievement(mate.user_id, 'crew'); end if;
+  end loop;
+  if (select count(*) > 1 and bool_and(ready_at is not null) from public.squad_members where session_id = sid and left_at is null) then
+    perform public.grant_achievement(user_id, 'clutch') from public.squad_members where session_id = sid and left_at is null;
+  end if;
 end;
 $$;
 
-revoke all on function public.join_squad_session(uuid, text) from public;
-grant execute on function public.join_squad_session(uuid, text) to authenticated;
+-- Hands back a seat that was never confirmed. Once ready it stays: the squad has
+-- your handle by then, and endorsements rest on that record.
+create or replace function public.leave_squad(p_post uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform 1 from public.lfg_posts where id = p_post for update;
+  -- without its host there is no squad: the post comes down
+  update public.lfg_posts set expires_at = now() where id = p_post and user_id = auth.uid() and expires_at > now();
+  if found then return; end if;
+  update public.squad_members m set left_at = now()
+    from public.squad_sessions s
+   where s.id = m.session_id and s.post_id = p_post and m.user_id = auth.uid() and m.left_at is null;
+  if not found then return; end if;
+  -- someone who never pressed ready did not play, so there is nothing to endorse
+  delete from public.squad_members m using public.squad_sessions s
+   where s.id = m.session_id and s.post_id = p_post and m.user_id = auth.uid() and m.ready_at is null;
+  perform public.count_seats(p_post);
+end;
+$$;
+
+revoke all on function public.squad_room(uuid), public.set_ready(uuid), public.leave_squad(uuid) from public, anon;
+grant execute on function public.squad_room(uuid), public.set_ready(uuid), public.leave_squad(uuid) to authenticated;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.squad_members;
+exception when duplicate_object then
+  null;
+end $$;
 
 -- ============ ENDORSEMENT GATE ============
 -- The Gamer Card claims "endorsements come only from completed sessions —
@@ -898,7 +1042,7 @@ alter table public.client_errors enable row level security;
 
 drop policy if exists "anyone can report a client error" on public.client_errors;
 create policy "anyone can report a client error"
-  on public.client_errors for insert with check (true);
+  on public.client_errors for insert with check (user_id is null or user_id = auth.uid());
 
 drop policy if exists "admins can read client errors" on public.client_errors;
 create policy "admins can read client errors"
@@ -988,7 +1132,7 @@ alter table public.analytics_events enable row level security;
 -- readable by admins only
 drop policy if exists "anyone can emit analytics" on public.analytics_events;
 create policy "anyone can emit analytics"
-  on public.analytics_events for insert with check (true);
+  on public.analytics_events for insert with check (user_id is null or user_id = auth.uid());
 
 drop policy if exists "admins can read analytics" on public.analytics_events;
 create policy "admins can read analytics"
@@ -1099,3 +1243,125 @@ as $$
   delete from public.xp_events where created_at < now() - interval '90 days' and event_key is null;
   delete from public.analytics_events where created_at < now() - interval '180 days';
 $$;
+
+-- ============ WHO A PLAYER IS ============
+-- The handle squadmates get comes from the Discord sign-in, which nobody can
+-- edit. full_name is the username people add; global_name is only a display name.
+create or replace function public.discord_name(p_user uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select left(coalesce((
+    select coalesce(nullif(i.identity_data->>'full_name', ''), split_part(i.identity_data->>'name', '#', 1))
+      from auth.identities i where i.user_id = p_user and i.provider = 'discord' limit 1), ''), 37);
+$$;
+
+create or replace function public.clean_profile()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  new.discord_handle := public.discord_name(new.id);
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists profile_clean on public.profiles;
+create trigger profile_clean
+  before insert or update on public.profiles
+  for each row execute function public.clean_profile();
+
+-- correct handles typed in before this existed
+update public.profiles set discord_handle = '' where discord_handle <> public.discord_name(id);
+
+-- What anyone may know about a player. Never the handle or the age.
+create or replace function public.find_players(p_limit int default 20)
+returns table (id uuid, name text, avatar text, games text[], langs text[], styles text[], goals text[], level int)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.id, p.name, p.avatar, p.games, p.langs, p.styles, p.goals, p.level
+    from public.profiles p
+   where p.onboarded and p.id is distinct from auth.uid()
+     and (p.banned_until is null or p.banned_until < now())
+   order by p.updated_at desc
+   limit least(p_limit, 50);
+$$;
+create index if not exists profiles_active_idx on public.profiles (updated_at desc) where onboarded;
+
+-- ============ XP FOR REAL DEEDS ============
+create or replace function public.reward_deed()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  case tg_table_name
+    when 'lfg_posts' then
+      perform public.grant_xp(new.user_id, 30, 'Posted a goal', 'post:' || new.id);
+    when 'missions' then
+      perform public.grant_xp(new.user_id, 30, 'Posted a mission', 'mission-post:' || new.id);
+    when 'mission_accepts' then
+      perform public.grant_xp(new.user_id, 40, 'Joined a mission', 'mission:' || new.mission_id);
+    when 'tournament_registrations' then
+      perform public.grant_xp(new.user_id, 35, 'Registered for a tournament', 'tour:' || new.tournament_id);
+      perform public.grant_achievement(new.user_id, 'squad');
+    when 'endorsements' then
+      perform public.grant_xp(new.from_user, 25, 'Goal done: endorsement', public.goal_key('q2'));
+      if (select count(*) >= 5 from public.endorsements where to_user = new.to_user) then
+        perform public.grant_achievement(new.to_user, 'liked');
+      end if;
+  end case;
+  return null;
+end;
+$$;
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['lfg_posts', 'missions', 'mission_accepts', 'tournament_registrations', 'endorsements'] loop
+    execute format('drop trigger if exists reward_deed on public.%I', t);
+    execute format('create trigger reward_deed after insert on public.%I
+                    for each row execute function public.reward_deed()', t);
+  end loop;
+end $$;
+
+create or replace function public.clean_mission()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  new.created_at := case when tg_op = 'INSERT' then now() else old.created_at end;
+  new.author_name := (select name from public.profiles where id = new.user_id);
+  return new;
+end;
+$$;
+
+drop trigger if exists mission_clean on public.missions;
+create trigger mission_clean
+  before insert or update on public.missions
+  for each row execute function public.clean_mission();
+
+-- ============ INTERNAL FUNCTIONS ============
+-- Supabase grants new functions to its API roles by name, so revoking from
+-- public alone would leave these callable by anyone.
+revoke all on function
+  public.grant_xp(uuid, int, text, text), public.grant_achievement(uuid, text),
+  public.count_seats(uuid), public.discord_name(uuid), public.purge_expired()
+  from public, anon, authenticated;
+
+-- The deploy reads this and refuses to ship a site this database cannot serve.
+create or replace function public.schema_version()
+returns int language sql immutable as $$ select 3 $$;
