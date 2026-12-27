@@ -124,10 +124,10 @@ const photo = n => `assets/photos/${n}.webp`;
 const gameBy = n => GAMES.find(g=>g.n===n) || GAMES[0];
 /* the room takes on the colour of the game in front of you */
 const glow = n => { const root=document.documentElement;
-  n ||= {dash:()=>tlSel?.game, lfg:()=>tlSel?.game, missions:()=>missionList().at(-1)?.game, tours:()=>tourList().at(-1)?.game, discover:()=>DECK[deckIdx]?.game, hubs:()=>hubSel}[root.dataset.view||'dash']?.();
+  n ||= {dash:()=>tlSel?.game, missions:()=>missionList().at(-1)?.game, tours:()=>tourList().at(-1)?.game, discover:()=>DECK[deckIdx]?.game, hubs:()=>hubSel}[root.dataset.view||'dash']?.();
   root.style.setProperty('--glow', gameBy(n || S.games[0]).tint); };
 
-let LFG = [
+let LFG = Backend.enabled ? [] : [   // samples are for the demo without a backend, never for real visitors
   {game:'Valorant', goal:'Rank Push', title:'Need 2 Immortal for ranked, smokes main', tags:['Mumbai','Mic required','English'], slots:5, filled:3, mins:15},
   {game:'Destiny 2', goal:'Raid Groups', title:'Salvation\'s Edge teaching run, new players welcome', tags:['Any server','Mic optional'], slots:6, filled:4, mins:38},
   {game:'CS2', goal:'Tournament Roster', title:'Faceit 8+ stack for a prize scrim, IGL needed', tags:['EU','English'], slots:5, filled:4, mins:9},
@@ -169,10 +169,10 @@ const FRIENDS = [
   {n:'Tekkers', s:'Online', d:'on'}, {n:'Skyfall', s:'Online', d:'on'}, {n:'Riftline', s:'Last seen 2h ago', d:'off'}
 ];
 const QUESTS = [
-  {id:'q1', name:'Take a seat in one squad', xp:40},
-  {id:'q2', name:'Endorse a teammate after a session', xp:25},
-  {id:'q3', name:'Complete a ready check', xp:25},
-  {id:'q4', name:'Invite a duo who fits 90% or more', xp:20}
+  {id:'q1', name:'Join a lobby', xp:40},
+  {id:'q2', name:'Endorse someone you played with', xp:25},
+  {id:'q3', name:'Press ready in a lobby', xp:25},
+  {id:'q4', name:'Invite a player who fits you 90% or more', xp:20}
 ];
 const ACH = [
   {id:'first', nm:'First link', ds:'Join PLAYRA'},
@@ -209,9 +209,9 @@ const avInner = (key,name) => AVATARS[key] ? `<img src="${photo('av-'+AVATARS[ke
 const av = (key,name) => `<span class="av">${avInner(key,name)}</span>`;
 const isSignedIn = () => !!(Backend.enabled && Backend.currentUser());
 const seatsHtml = p => `<div class="seats">${Array.from({length:p.slots},(_,k)=>
-  k<p.filled ? '<span class="seat"></span>' : '<button class="seat take" aria-label="Take this open seat" title="Take this seat"></button>').join('')}</div>`;
+  k<p.filled ? '<span class="seat"></span>' : '<button class="seat take" aria-label="Join this lobby" title="Join this lobby"></button>').join('')}</div>`;
 const openSeats = p => Math.max(0, p.slots-p.filled);
-const plural = (n,w) => `${n} ${w}${n===1?'':'s'}`;
+const plural = (n,w) => `${n} ${n===1?w:w.replace(/y$/,'ie')+'s'}`;
 /* Signed in, the database pays XP when it sees the deed and this only adopts
    the totals it hands back, so call it once the deed is saved. Deeds it cannot
    see, like opening a game page, pay guests only.
@@ -248,8 +248,11 @@ function unlockAch(id, nm){
 }
 
 /* ================= NAV ================= */
-const VIEW_NAMES = {dash:'Tonight', lfg:'Open seats', missions:'Missions', discover:'Find a duo', hubs:'Games', tours:'Tournaments', profile:'Gamer card'};
-function go(v){
+const VIEW_KEYS=['dash','missions','hubs','discover','tours','profile'], NAV_KEYS=['dash','discover','tours','profile'];
+const viewInUrl = () => { const v=location.hash.slice(1); return VIEW_KEYS.includes(v) ? v : ''; };
+function go(v, push=true){
+  // each view is a step in the browser's history, so Back moves inside the app and a refresh stays put
+  if(viewInUrl()!==v) history[push?'pushState':'replaceState'](null,'','#'+v);
   document.querySelectorAll('.view').forEach(x=>x.classList.remove('on'));
   const view = $('view-'+v), was = VIEW_KEYS.indexOf(document.documentElement.dataset.view), dir = Math.sign(VIEW_KEYS.indexOf(v)-was);
   if(was>=0 && dir) Sfx.whoosh(.45);
@@ -258,26 +261,27 @@ function go(v){
   view.classList.remove('on'); void view.offsetWidth; view.classList.add('on');
   document.documentElement.dataset.view = v; glow();
   if(v==='discover') window.Stage?.peek?.($('deck').lastElementChild);
-  document.querySelectorAll('.nav-btn').forEach(b=>{
-    const on = b.dataset.view===v;
+  document.querySelector('.subnav').hidden = !['dash','missions','hubs'].includes(v);
+  document.querySelectorAll('.nav-btn,.subnav button').forEach(b=>{
+    const on = b.dataset.view===v || (b.matches('.nav-btn') && b.dataset.view==='dash' && ['missions','hubs'].includes(v));
     b.classList.toggle('active', on);
     // aria-current is how assistive tech knows which view you are on;
     // the .active class alone conveys nothing to a screen reader
     if(on) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
   });
   Backend.track?.('view_changed', {view:v});
-  $('crumbName').textContent = VIEW_NAMES[v];
   window.scrollTo({top:0, behavior:'instant'});
 }
-document.querySelectorAll('.nav-btn').forEach(b=>b.addEventListener('click',()=>go(b.dataset.view)));
+document.querySelectorAll('.nav-btn,.subnav button').forEach(b=>b.addEventListener('click',()=>go(b.dataset.view)));
+addEventListener('popstate', ()=>{
+  if(!$('app').classList.contains('on') || !viewInUrl()) return;
+  const open=[...document.querySelectorAll('.overlay.on')].pop(); if(open) dismiss(open.id);
+  go(viewInUrl(), false);
+});
 
 /* ================= HOTKEYS =================
-   1–7 jump between views, Esc closes the top overlay — standard game-UI
+   1–4 jump between views, Esc closes the top overlay — standard game-UI
    muscle memory. Disabled while typing or during onboarding. */
-const VIEW_KEYS=['dash','lfg','missions','discover','hubs','tours','profile'];
-document.querySelectorAll('.nav-btn').forEach((b,i)=>{
-  if(i<VIEW_KEYS.length) b.insertAdjacentHTML('beforeend', `<span class="kbd">${i+1}</span>`);
-});
 document.addEventListener('keydown', e=>{
   if(e.key==='Escape'){
     const open=[...document.querySelectorAll('.overlay.on')].pop();
@@ -286,7 +290,7 @@ document.addEventListener('keydown', e=>{
   }
   if(e.target.matches('input,textarea,select') || e.metaKey || e.ctrlKey || e.altKey) return;
   if(!$('app').classList.contains('on') || document.querySelector('.overlay.on')) return;
-  if(/^[1-7]$/.test(e.key)) go(VIEW_KEYS[+e.key-1]);
+  if(/^[1-4]$/.test(e.key)) go(NAV_KEYS[+e.key-1]);
   if($('view-discover').classList.contains('on')){
     if(e.key==='ArrowLeft') swipe(-1);
     if(e.key==='ArrowRight') swipe(1);
@@ -328,8 +332,8 @@ function setupHero(){
   $('ldWall').addEventListener('front', e=>{
     const g=e.detail; if(!$('app').classList.contains('on')) glow(g.name);
     const n=LFG.filter(p=>p.game===g.name && openSeats(p)).length;
-    $('ldWallName').textContent=g.name; $('ldWallInfo').textContent = n ? `${plural(n,'squad')} with open seats` : `${g.kind}. Post the first goal`;
-    $('ldPick').textContent = n ? 'See the seats' : 'Start a squad'; $('ldPick').onclick=()=>pickLandingGame(g.name);
+    $('ldWallName').textContent=g.name; $('ldWallInfo').textContent = n ? plural(n,'open lobby') : `${g.kind}. Start the first lobby`;
+    $('ldPick').textContent = n ? 'See the lobbies' : 'Start a lobby'; $('ldPick').onclick=()=>{ pickLandingGame(g.name); if(!n) startFromLanding(); };
   });
   $('ldPrev').onclick=()=>window.Stage?.wall?.by(-1); $('ldNext').onclick=()=>window.Stage?.wall?.by(1);
   let typing; $('ldName').value = S.onboarded ? S.name : '';
@@ -359,8 +363,8 @@ function renderLanding(){
   $('ldResults').innerHTML='';
   top.forEach(p=>{ const r=postRow(p, seat=>{ Sfx.seat(); pendingSeat=seat; startFromLanding(); }); $('ldResults').appendChild(r); });
   const exact = top.filter(p=>(!game||p.game===game) && p.goal===goal).length;
-  $('ldNote').textContent = !top.length ? 'No open seats right now. Post your goal and fill your own.'
-    : (exact ? `${plural(exact,'squad')} with your exact goal, soonest first` : 'No exact match yet. These are the closest')
+  $('ldNote').textContent = !top.length ? 'No lobbies open right now. Start one above and players can join you'
+    : (exact ? `${plural(exact,'lobby')} with your exact goal, soonest first` : 'No exact match yet. These are the closest')
       + (top.some(p=>!p.id) ? ' (sample posts)' : '');
 }
 function startFromLanding(){
@@ -370,9 +374,12 @@ function startFromLanding(){
     saveState();
   }
   // with a backend configured, Discord is the only way in
-  if($('enterBtn').style.display==='none') $('discordBtn').click(); else enterApp();
+  if($('enterBtn').style.display==='none'){
+    try{ if(pendingSeat?.id) sessionStorage.setItem('playra_seat', pendingSeat.id); }catch(e){}   // survives the trip to Discord
+    $('discordBtn').click();
+  } else enterApp();
 }
-const tileInfo = g => { const n = LFG.filter(p=>p.game===g.n && openSeats(p)).length; return n ? plural(n,'squad')+' with open seats' : g.kind; };
+const tileInfo = g => { const n = LFG.filter(p=>p.game===g.n && openSeats(p)).length; return n ? plural(n,'open lobby') : g.kind; };
 function gameTile(g, onclick){
   const t = el(`<button class="game-tile" data-game="${g.n}"><img src="${photo(g.art)}" alt="" loading="lazy" width="900" height="600">
     <span><b>${g.n}</b><small>${tileInfo(g)}</small></span></button>`);
@@ -488,10 +495,11 @@ async function refreshPeople(){
   PEOPLE = list; SQUADMATES = new Set(list.filter(p=>p.played).map(p=>p.id));
   invited.clear(); list.filter(p=>p.state==='sent'||p.state==='match').forEach(p=>invited.add(p.id));
   if(peopleSeen) list.forEach(p=>{
-    if(p.state==='asked' && was[p.id]!=='asked'){ toast(`${p.name} wants to team up`, 'Answer on your Tonight page'); Sfx.invite(); }
+    if(p.state==='asked' && was[p.id]!=='asked'){ toast(`${p.name} wants to team up`, 'Answer on the Players page'); Sfx.invite(); }
     if(p.state==='match' && was[p.id]==='sent'){ toast(`${p.name} said yes`, p.discord ? `Add @${p.discord} on Discord` : ''); Sfx.invite(); }
   });
   peopleSeen = true;
+  const asked = list.filter(p=>p.state==='asked').length; $('askBadge').hidden=!asked; $('askBadge').textContent=asked;
   renderRecs(); renderFriends();
 }
 async function answer(p, yes){
@@ -553,7 +561,7 @@ const invited = new Set();
 function renderRecs(){
   $('recGrid').innerHTML='';
   const real = REAL_PROFILES.filter(p=>!BLOCKED.has(p.id)).map(profileToSwipeCard);
-  const list = (real.length || isSignedIn() ? real : SWIPES).slice().sort((a,b)=>b.compat-a.compat).slice(0,4);
+  const list = (real.length || Backend.enabled ? real : SWIPES).slice().sort((a,b)=>b.compat-a.compat).slice(0,12);
   list.forEach(r=>{
     const why = r.bars.slice().sort((a,b)=>b[1]-a[1])[0];
     const sent = invited.has(r.id||r.n);
@@ -575,7 +583,7 @@ function renderRecs(){
     row.querySelector('.report-btn').onclick=()=>openReportPicker(r.id, r.n, 'Reported from Command Center recs');
     $('recGrid').appendChild(row);
   });
-  if(!list.length) $('recGrid').innerHTML = '<p class="muted">No players to suggest yet. Post a lobby and let them find you</p>';
+  $('recPanel').hidden = !list.length;
 }
 async function inviteRec(r){
   if(invited.has(r.id||r.n)) return;   // undo and swipe again is still one invite
@@ -605,7 +613,7 @@ function renderPeople(){
     : p.state==='match' ? line(p, p.discord ? '@'+p.discord : 'No Discord handle', endorse(p), p.discord && ['Copy', ()=>copyHandle(p.discord)])
     : p.state==='sent'  ? line(p, 'Invited, no answer yet')
     : line(p, `Played together, ${MOODS[p.mood_idx]||''}`, endorse(p))));
-  if(!squad.length) $('friendList').innerHTML = '<p class="muted">Invite someone or finish a lobby, and they show up here</p>';
+  $('friendPanel').hidden = !squad.length;
   const out = PEOPLE.filter(p=>p.state==='blocked');
   $('blockList').replaceChildren(...out.map(p=>line(p,'Blocked',['Unblock',()=>unblock(p)])));
 }
@@ -621,45 +629,37 @@ function renderQuests(){
   $('questCnt').innerHTML = `${QUESTS.filter(q=>S.quests[q.id]).length} of ${QUESTS.length}, resets in <span class="cd" data-expires="${nextUtcDay()}"></span>`;
   tickCountdown($('questCnt').lastChild);
 }
-/* The next hour, with every lobby placed at the minute it starts. */
+/* The lobby that starts first, large. */
 let tlSel = null;
-function renderTimeline(){
-  const now = Date.now();
-  const soon = LFG.filter(p=>openSeats(p) && p.expiresAt-now<=36e5).sort((a,b)=>a.expiresAt-b.expiresAt).slice(0,9);
-  const seats = soon.reduce((n,p)=>n+openSeats(p),0);
-  $('tonightSub').textContent = soon.length ? `${plural(seats,'open seat')} in ${plural(soon.length,'squad')} starting within the hour` : 'Nothing starts in the next hour yet';
-  const had = document.activeElement?.closest?.('.tl-post')?.dataset.i;
-  $('timeline').innerHTML='';
-  if(!soon.includes(tlSel)) tlSel = soon[0]||null;
-  soon.forEach((p,i)=>{
-    const b = el(`<button class="tl-post" data-i="${i}" aria-pressed="${p===tlSel}" style="--p:${Math.max(0,(p.expiresAt-now)/36e3).toFixed(1)};top:${4+i%3*66}px">
-      <span><b>${esc(p.game)}</b><small>${Math.max(1,Math.round((p.expiresAt-now)/6e4))} min, ${openSeats(p)} open</small></span></button>`);
-    b.onclick=()=>{ if(tlSel!==p) Sfx.whoosh(.5); tlSel=p; renderTimeline(); };
-    $('timeline').appendChild(b);
-  });
-  if(had) $('timeline').children[had]?.focus();
-  const d=$('tlDetail'), key=tlSel ? `${tlSel.id||tlSel.title}|${tlSel.filled}` : '';
+function renderHero(){
+  const open = LFG.filter(openSeats).sort((a,b)=>a.expiresAt-b.expiresAt);
+  tlSel = LFG.find(isMySeat) || open[0] || null;
+  $('tonightSub').textContent = open.length ? `${plural(open.reduce((n,p)=>n+openSeats(p),0),'open seat')} in ${plural(open.length,'lobby')}` : '';
+  $('heroPost').hidden = !tlSel || !!seatHeld();
+  const p=tlSel, d=$('tlDetail'), key=p ? `${p.id||p.title}|${p.filled}|${isMySeat(p)}` : 'none';
   if(d.dataset.key===key) return;      // same lobby, same seats: leave it alone
   const swap = d.dataset.key?.split('|')[0]!==key.split('|')[0];
+  const art=gameBy(p ? p.game : S.games[0]).art;
   d.dataset.key=key; d.innerHTML='';
-  if(!tlSel){ d.appendChild(el('<div class="empty"><b>No lobbies yet</b>Post your goal and be the first on the board.</div>')); return; }
-  const p=tlSel, open=openSeats(p), art=gameBy(p.game).art;
   $('lobbyImg').src=photo(art); if(document.documentElement.dataset.view==='dash') glow(); window.Stage?.lobby?.show(art);
+  if(!p){
+    d.appendChild(el(`<div class="lobby-card"><h3>Start the first lobby</h3><p class="row-meta">Say what you want to play. Other players see it and can join until it starts.</p>
+      <div class="lobby-act"><button class="btn lg" onclick="openPost()">Create a lobby</button><button class="btn lg ghost" onclick="shareSite()">Invite a friend</button></div></div>`));
+    return;
+  }
   const c=el(`<div class="lobby-card ${swap?'in':''}"><p class="lobby-game">${esc(p.game)} <span class="cd" data-expires="${p.expiresAt||''}"></span></p>
     <h3>${esc(p.title)}</h3><p class="row-meta">${esc([...p.tags,p.author?`by ${p.author}`:''].filter(Boolean).join(', '))}</p>
-    <div class="lobby-act">${seatsHtml(p)}<button class="btn lg take" ${open?'':'disabled'}>${open?'Take a seat':'Full'}</button></div></div>`);
+    <div class="lobby-act">${seatsHtml(p)}<button class="btn lg take">${joinLabel(p)}</button></div></div>`);
   c.querySelectorAll('.take').forEach(b=>b.onclick=()=>joinSquad(p));
   d.appendChild(c); tickCountdown(c.querySelector('.cd'));
 }
-setInterval(()=>{ if($('view-dash').classList.contains('on') && !document.hidden) renderTimeline(); }, 30000);
 function completeQuest(id){
   renderQuests();   // a new day may have started since
   if(S.quests[id]) return; S.quests[id]=true;
   const q=QUESTS.find(x=>x.id===id); renderQuests(); saveState(); addXP(q.xp,`Goal done: ${q.name}`,`quest:${id}`);
 }
 function renderTourMini(){
-  const src = LIVE_TOURS.length ? LIVE_TOURS
-            : (Backend.enabled && Backend.currentUser() ? [] : TOURS);
+  const src = tourList();
   $('tourMini').innerHTML = src.length ? src.slice(0,3).map(t=>`<button class="line" onclick="go('tours')">
     <span><b>${esc(t.name)}</b><small>${esc(t.game)}</small></span><span class="end">${esc(t.d)} ${esc(t.m)}</span></button>`).join('')
     : '<p class="muted">Nothing scheduled</p>';
@@ -668,7 +668,7 @@ function renderTourMini(){
 /* ================= LFG ================= */
 let lfgFilter='All';
 function filterChips(box, items, sel, pick){
-  $(box).innerHTML='';
+  $(box).innerHTML=''; $(box).hidden = !items.length;
   ['All',...new Set(items.map(p=>p.game))].forEach(c=>{
     const n = c==='All' ? items.length : items.filter(p=>p.game===c).length;
     const b=el(`<button class="chip ${c===sel?'sel':''}" aria-pressed="${c===sel}">${esc(c)}<span class="chip-n">${n}</span></button>`);
@@ -680,13 +680,13 @@ function renderLfgFilters(){ filterChips('lfgFilters', LFG, lfgFilter, c=>{lfgFi
 /* one row, used on the landing page, the timeline, the board and the game pages */
 function postRow(p, take=joinSquad){
   const open = openSeats(p);
-  const meta = [p.game, ...p.tags, p.author?`by ${p.author}`:'', isSignedIn()&&!p.id?'sample post':''].filter(Boolean);
+  const meta = [p.game, ...p.tags, p.author?`by ${p.author}`:''].filter(Boolean);
   const row = el(`<article class="row tilt" style="--tint:${gameBy(p.game).tint}">
     <img class="thumb" src="${photo(gameBy(p.game).art)}" alt="" width="96" height="64">
     <div><div class="row-title">${esc(p.title)}</div><div class="row-meta">${esc(meta.join(', '))}</div></div>
     <div class="row-seats">${seatsHtml(p)}<span>${open?plural(open,'seat')+' open':'Full'}</span></div>
     <div class="row-act"><span class="cd" data-expires="${p.expiresAt||''}"></span>
-      <button class="btn sm ghost take" ${open?'':'disabled'}>${open?'Take a seat':'Full'}</button></div></article>`);
+      <button class="btn sm ghost take" ${open||isMySeat(p)?'':'disabled'}>${joinLabel(p)}</button></div></article>`);
   row.querySelectorAll('.take').forEach(b=>b.onclick=()=>take(p));
   tickCountdown(row.querySelector('.cd'));
   return row;
@@ -698,12 +698,12 @@ function renderLfg(){
     .sort(LFG_SORT[$('lfgSort').value]);
   $('lfgList').innerHTML='';
   if(!items.length){
-    const e=el('<div class="empty"><b>No squad matches that</b>Post your goal and let them come to you.<br><button class="btn">Post your goal</button></div>');
+    const e=el('<div class="empty"><b>No lobby matches that</b>Create one and let players come to you.<br><button class="btn">Create a lobby</button></div>');
     e.querySelector('.btn').onclick=openPost; $('lfgList').appendChild(e);
   }
   items.forEach(p=>$('lfgList').appendChild(postRow(p)));
-  $('lfgBadge').textContent = LFG.length;
-  renderTimeline(); renderLanding();
+  $('lfgSection').hidden = !LFG.length; $('lfgBadge').hidden = !LFG.length; $('lfgBadge').textContent = LFG.length;
+  renderHero(); renderLanding();
   document.querySelectorAll('.game-tile').forEach(t=>t.querySelector('small').textContent=tileInfo(gameBy(t.dataset.game)));
   if(hubSel) renderHub(gameBy(hubSel));
 }
@@ -712,7 +712,7 @@ function updateLfgPost(post){
   if(mySeat?.id && mySeat.id===post.id){
     const closed = seatHeld() && !post.mine && post.expiresAt<=Date.now();
     Object.assign(mySeat, post); showSeat();
-    if(closed){ if(roomPost?.id===post.id) closeRoom(); setSeat(null); toast('Squad closed','The host left, so your seat is free again'); }
+    if(closed){ if(roomPost?.id===post.id) closeRoom(); setSeat(null); toast('Lobby closed','The host left, so you can join another one'); }
   }
   const i = LFG.findIndex(x=>x.id && x.id===post.id);
   if(i<0) return;
@@ -724,7 +724,9 @@ function updateLfgPost(post){
 let mySeat = null;
 const isLive = p => !!(p.id && Backend.enabled && Backend.currentUser());
 const seatHeld = () => mySeat && mySeat.expiresAt > Date.now() ? mySeat : null;
-function setSeat(p){ mySeat = p; showSeat(); }
+function setSeat(p){ mySeat = p; showSeat(); renderLfg(); }
+const isMySeat = p => !!seatHeld() && (p===mySeat || !!(p.id && p.id===mySeat.id));
+const joinLabel = p => isMySeat(p) ? 'Open your lobby' : openSeats(p) ? 'Join' : 'Full';
 function showSeat(){
   const p = seatHeld(), b = $('seatPill'); b.hidden = !p; if(!p) return;
   b.querySelector('b').textContent = p.title;
@@ -735,7 +737,7 @@ $('seatPill').onclick = () => { if(seatHeld()) openRoom(mySeat); };
 function seatTaken(p){
   const held = seatHeld(); if(!held) return false;
   openRoom(held);
-  if(held !== p && !(held.id && held.id === p?.id)) toast('You already have a seat', `Leave “${held.title}” first`, 'err');
+  if(held !== p && !(held.id && held.id === p?.id)) toast('You are already in a lobby', `Leave “${held.title}” first`, 'err');
   return true;
 }
 async function joinSquad(p){
@@ -744,10 +746,10 @@ async function joinSquad(p){
   if(isLive(p)){
     const updated = await Backend.joinLfgPost(p.id);
     if(updated==='seated'){ setSeat(await Backend.fetchMySeat()); if(seatTaken(p)) return; }
-    if(!updated?.id) return toast('That seat just went','Pick another squad','err');
+    if(!updated?.id) return toast('That seat just went','Pick another lobby','err');
     updateLfgPost(updated); Object.assign(p, updated);
   } else {
-    if(!openSeats(p)) return toast('That squad is full','Pick another one','err');
+    if(!openSeats(p)) return toast('That lobby is full','Pick another one','err');
     p.filled++; renderLfg();
   }
   takeSeat(p);
@@ -755,7 +757,7 @@ async function joinSquad(p){
 function takeSeat(p){
   setSeat(p); openRoom(p);
   Backend.track?.('squad_joined', {game:p.game, live:isLive(p)});
-  addXP(XP_EVENTS.join,'Took a seat'); completeQuest('q1');
+  addXP(XP_EVENTS.join,'Joined a lobby'); completeQuest('q1');
 }
 /* live countdowns — derived from each post's absolute expiry, so
    re-renders can't reset them; expired posts are pruned from the feed */
@@ -785,7 +787,7 @@ let LIVE_MISSIONS = [];
 const seenMissionIds = new Set();
 function missionList(){
   const live = LIVE_MISSIONS.filter(m=>!BLOCKED.has(m.userId));
-  return isSignedIn() ? live : [...live, ...MISSIONS];
+  return Backend.enabled ? live : [...live, ...MISSIONS];
 }
 let missionFilter='All';
 function missionCard(m){
@@ -888,14 +890,14 @@ function renderHub(g){
   const posts=LFG.filter(p=>p.game===g.n), ms=missionList().filter(m=>m.game===g.n), ts=tourList().filter(t=>t.game===g.n);
   const d=$('hubDetail');
   d.innerHTML=`<div class="hub-top"><div><h2>${g.n}</h2>
-    <p>${plural(posts.length,'squad')}, ${plural(ms.length,'mission')}, ${plural(ts.length,'tournament')}</p></div>
-    <button class="btn">Post for ${g.n}</button></div><div class="rows"></div>`;
+    <p>${plural(posts.length,'lobby')}, ${plural(ms.length,'mission')}, ${plural(ts.length,'tournament')}</p></div>
+    <button class="btn">Create a lobby</button></div><div class="rows"></div>`;
   d.querySelector('.btn').onclick=()=>{ postGameSel=g.n; openPost(); };
   const rows=d.querySelector('.rows');
   posts.forEach(p=>rows.appendChild(postRow(p)));
   ts.forEach(t=>rows.appendChild(tourRow(t)));
   ms.forEach(m=>rows.appendChild(missionCard(m)));
-  if(!rows.children.length) rows.innerHTML=`<div class="empty"><b>Nobody is playing ${g.n} here yet</b>Post a goal and hold the first seat.</div>`;
+  if(!rows.children.length) rows.innerHTML=`<div class="empty"><b>Nobody is playing ${g.n} here yet</b>Create the first lobby and players can join you.</div>`;
 }
 const xpOnce = new Set();
 function addXPOnce(key,n,why){ if(xpOnce.has(key))return; xpOnce.add(key); addXP(n,why); }
@@ -941,7 +943,7 @@ async function submitTournament(){
     toast('Tournament published', name);
   } finally { btn.disabled = false; }
 }
-const tourList = () => LIVE_TOURS.length ? LIVE_TOURS : (isSignedIn() ? [] : TOURS);
+const tourList = () => LIVE_TOURS.length ? LIVE_TOURS : (Backend.enabled ? [] : TOURS);
 const registered = new Set();
 function tourRow(t){
   const key=t.id||t.name, on=registered.has(key);
@@ -975,11 +977,11 @@ function renderTours(){
 const barHtml = (label,v,n) => `<div class="bar" style="--v:${v}%"><span>${esc(label)}</span><i></i><em>${n}</em></div>`;
 function renderProfile(){
   $('gcName').textContent=S.name; $('sideName').textContent=S.name;
-  $('gcHandle').innerHTML=`@${esc(S.name.toLowerCase().replace(/\s/g,''))}, level <span id="gcLvl">${S.level}</span>`;
+  $('gcHandle').innerHTML=`Level <span id="gcLvl">${S.level}</span>`;
   ['sideAv','gcAv'].forEach(id=>$(id).innerHTML=avInner(S.avatar,S.name));
   $('gcTags').innerHTML = [['Games',S.games],['Plays',S.styles],['Speaks',S.langs],['Wants to',S.goals]]
     .map(([k,v])=>`<div><dt>${k}</dt><dd>${esc((v||[]).join(', ')||'Not set')}</dd></div>`).join('');
-  $('sampleNote').style.display = isSignedIn() ? 'none' : '';
+  $('sampleNote').style.display = Backend.enabled ? 'none' : '';
   $('endorseList').innerHTML = isSignedIn()
     ? '<div class="empty"><b>No endorsements yet</b>They appear after squadmates endorse you.</div>'
     : '<div class="empty"><b>No endorsements yet</b>Play a session, then your squadmates can vouch for you.</div>';
@@ -1030,13 +1032,16 @@ function renderAch(){
 
 /* ================= SWIPE DECK ================= */
 let deckIdx=0;
-let DECK = SWIPES;
+let DECK = Backend.enabled ? [] : SWIPES;
 function renderDeck(){
   const d=$('deck'); d.innerHTML='';
   const rest = DECK.slice(deckIdx, deckIdx+3);
   $('btnUndo').disabled = !deckIdx;
   $('btnSkip').disabled = $('btnInvite').disabled = !rest.length;
-  if(!rest.length){ d.appendChild(el('<div class="empty"><b>That is everyone for now</b>Go through them again, or check back later.<br><button class="btn" onclick="deckIdx=0;renderDeck()">Start over</button></div>')); return; }
+  $('swipeActions').hidden = !DECK.length; d.classList.toggle('none', !rest.length);
+  if(!rest.length){ d.appendChild(el(DECK.length
+    ? '<div class="empty"><b>That is everyone for now</b>Go through them again, or check back later.<br><button class="btn" onclick="deckIdx=0;renderDeck()">Start over</button></div>'
+    : '<div class="empty"><b>No other players here yet</b>PLAYRA works best with people you know. Send a friend the link and they show up here once they sign in.<br><button class="btn" onclick="shareSite()">Invite a friend</button></div>')); return; }
   rest.reverse().forEach((p,i)=>{
     const pos = rest.length-1-i; // 0 = top
     const card=el(`<div class="swipe-card ${pos===1?'behind':pos===2?'behind2':''}" ${pos?'aria-hidden="true"':''} style="--tint:${gameBy(p.game).tint}">
@@ -1126,7 +1131,7 @@ function readyShown(on){ $('readyBtn').disabled=on; $('readyBtn').textContent = 
 function openRoom(p){
   roomIsLive = isLive(p);
   roomLocked = !!p.locked; roomPost = p;
-  $('leaveBtn').textContent = p.mine ? 'Close squad' : 'Leave squad';
+  $('leaveBtn').textContent = p.mine ? 'Close lobby' : 'Leave lobby';
   $('roomTitle').textContent=p.title;
   $('roomSub').textContent = roomIsLive
     ? `${p.game}. Press ready to swap Discord handles with everyone else who has.`
@@ -1191,7 +1196,7 @@ $('leaveBtn').onclick = async ()=>{
 };
 
 /* ================= POST MODAL ================= */
-let postGameSel='Valorant', postExpSel='15 min', postSize=5, postMic=true;
+let postGameSel='Valorant', postExpSel='1 hr', postSize=5, postMic=true;
 function openPost(){
   if(seatTaken()) return;
   ['postGame','postExp','postSize','postMic'].forEach(id=>$(id).innerHTML='');
@@ -1224,11 +1229,11 @@ let postSending=false;
 $('postSend').onclick=async ()=>{
   if(postSending) return;
   const goal=$('postGoal').value.trim();
-  if(!goal){ toast('Add your goal','Say what you want to get done','err'); return; }
+  if(!goal){ toast('Say what you want to do','For example: ranked, need two','err'); return; }
   if(hasBlockedWord(goal)){ toast('Post blocked','Reword the goal and try again','err'); return; }
   const tags = [postMic?'Mic required':'Mic optional'];
   const mins = {'15 min':15,'30 min':30,'1 hr':60,'3 hr':180}[postExpSel];
-  const posted=()=>{ $('postGoal').value=''; closeOv('postOv'); go('lfg'); Backend.track?.('lfg_posted', {game:postGameSel, window:postExpSel}); };
+  const posted=()=>{ $('postGoal').value=''; closeOv('postOv'); go('dash'); Backend.track?.('lfg_posted', {game:postGameSel, window:postExpSel}); };
   if(Backend.enabled && Backend.currentUser()){
     postSending=true; $('postSend').disabled=true;
     const saved = await Backend.insertLfgPost({game:postGameSel,title:goal,tags,slots:postSize,mins});
@@ -1236,13 +1241,13 @@ $('postSend').onclick=async ()=>{
     if(saved==='rate_limited'){ toast('Slow down','Too many posts, wait a minute and try again','err'); return; }
     if(saved==='blocked'){ toast('Post blocked','The server rejected this title','err'); return; }
     if(saved==='seated'){ closeOv('postOv'); setSeat(await Backend.fetchMySeat()); seatTaken(); return; }
-    if(saved){ posted(); addLfgPost(saved); setSeat(LFG.find(p=>p.id===saved.id)); addXP(XP_EVENTS.post,'Posted a goal'); return; }
+    if(saved){ posted(); addLfgPost(saved); setSeat(LFG.find(p=>p.id===saved.id)); addXP(XP_EVENTS.post,'Created a lobby'); return; }
     toast('Could not post','Check your connection and try again','err'); return;
   }
   posted();
   addLfgPost({game:postGameSel,title:goal,tags:['Posted by you',...tags],slots:postSize,filled:1,mins,expiresAt:Date.now()+mins*60000,mine:true});
   setSeat(LFG[0]);
-  addXP(XP_EVENTS.post,'Posted a goal');
+  addXP(XP_EVENTS.post,'Created a lobby');
 };
 
 /* ================= OVERLAYS ================= */
@@ -1302,7 +1307,9 @@ const CARD = ['name','avatar','games','langs','styles','goals','discord','ageBra
 function onboardOpen(edit=false){
   OB.before = edit ? structuredClone(Object.fromEntries(CARD.map(k=>[k,S[k]]))) : null;   // what Cancel puts back
   OB.step=1; obShow();
-  $('obName').value = edit ? S.name : $('ldName').value.trim();
+  $('obName').value = $('ldName').value.trim() && !edit ? $('ldName').value.trim() : edit || S.needsAge || isSignedIn() ? S.name.slice(0,16) : '';
+  $('onboardOvT').textContent = edit ? 'Edit your card' : S.needsAge ? 'One quick question' : 'Make your gamer card';
+  document.querySelector('#onboardOv .steps').hidden = !!S.needsAge;
   $('obDiscord').value = S.discord || '';
   $('obDiscord').readOnly = S.discordVerified;
   $('obDiscord').classList.toggle('verified', S.discordVerified);
@@ -1332,7 +1339,7 @@ function onboardOpen(edit=false){
 function obShow(){
   [1,2,3].forEach(i=>{ $('obStep'+i).style.display = OB.step===i?'block':'none'; $('st'+i).classList.toggle('on', OB.step>=i); });
   $('obBack').style.visibility = OB.step>1||OB.before?'visible':'hidden'; $('obBack').textContent = OB.step>1?'Back':'Cancel';
-  $('obNext').textContent = OB.step===3?'Save gamer card':'Continue';
+  $('obNext').textContent = OB.step===3||S.needsAge?'Save and play':'Continue';
 }
 function cancelEdit(){ if(!OB.before) return; Object.assign(S, OB.before); closeOv('onboardOv'); }
 $('obBack').onclick=()=>{ if(OB.step===1) return cancelEdit(); OB.step--; obShow(); };
@@ -1348,11 +1355,11 @@ $('obNext').onclick=()=>{
     S.termsVersion = TERMS_VERSION;
     Backend.track?.('onboard_age_confirmed', {bracket:S.ageBracket});
   }
-  if(OB.step<3){ OB.step++; obShow(); return; }
-  S.onboarded = true;
+  if(OB.step<3 && !S.needsAge){ OB.step++; obShow(); return; }
+  S.onboarded = true; S.needsAge = false;
   Backend.track?.('onboard_completed', {games:S.games.length, goals:S.goals.length});
   closeOv('onboardOv'); renderProfile(); renderRecs();
-  toast('Gamer card saved', `You are on the board as ${S.name}`);
+  toast('Card saved', `You are playing as ${S.name}`);
   renderHubs(); renderDeck();
   unlockAch('first','First Link');
   saveState();
@@ -1392,12 +1399,12 @@ addEventListener('stage', ()=>{ const S3=window.Stage; if(tlSel) S3.lobby?.show(
 
 /* ================= ENTER ================= */
 function takePendingSeat(){ const p=pendingSeat; pendingSeat=null; if(p) joinSquad(p); }
-function enterApp(){
-  const dive = window.Stage?.dive() || 0;
+function enterApp(quiet=false){
+  const dive = quiet ? 0 : window.Stage?.dive() || 0;
   if(dive) Sfx.dive();
   $('landing').classList.add('gone'); $('landing').classList.toggle('dive', !!dive);
-  $('app').classList.add('on'); glow();
-  setTimeout(()=>{ $('landing').style.display='none'; }, dive+500);
+  $('app').classList.add('on'); go(viewInUrl()||'dash', false);
+  setTimeout(()=>{ $('landing').style.display='none'; }, quiet ? 0 : dive+500);
   window.scrollTo(0,0);
   if(S.onboarded) takePendingSeat(); else setTimeout(()=>onboardOpen(false), dive*.6);
 }
@@ -1411,7 +1418,6 @@ async function doSignOut(){
   location.reload();
 }
 $('signOutBtn').onclick=doSignOut;
-$('topSignOutBtn').onclick=doSignOut;
 function extractDiscordHandle(user){
   const m = user?.user_metadata || {};
   // the username people can add, not global_name, which is only a display name
@@ -1423,6 +1429,7 @@ function applyProfileRow(row){
   S.styles=row.styles||[]; S.goals=row.goals||[]; S.level=row.level; S.xp=row.xp; S.xpNeed=row.xp_need;
   S.quests=row.quests||{}; S.achievements=new Set(row.achievements&&row.achievements.length?row.achievements:['first']);
   S.onboarded=!!(row.onboarded && row.age_bracket);   // accounts from before the age question still have to answer it
+  S.needsAge=!!(row.onboarded && !row.age_bracket);   // and only that
   S.discord=row.discord_handle||''; moodIdx = row.mood_idx||0;
   S.ageBracket=row.age_bracket||''; S.termsVersion=row.terms_version||'';
 }
@@ -1431,7 +1438,7 @@ function applyProfileRow(row){
 function loadPlayers(){
   return Backend.fetchProfiles().then(profiles=>{
     REAL_PROFILES = profiles;
-    DECK = profiles.length || isSignedIn() ? profiles.map(profileToSwipeCard) : SWIPES;
+    DECK = profiles.length || Backend.enabled ? profiles.map(profileToSwipeCard) : SWIPES;
     deckIdx = 0; dropBlocked();
   });
 }
@@ -1450,7 +1457,10 @@ async function initApp(){
   loadState();
 
   if(Backend.enabled){
-    await Backend.init();
+    // signed in before: go straight to the app instead of flashing the front page
+    let known=false; try{ known=Object.keys(localStorage).some(k=>/^sb-.*-auth-token$/.test(k)); }catch(e){}
+    if(known){ $('landing').style.visibility='hidden'; setTimeout(()=>$('landing').style.visibility='', 5000); }
+    await Backend.init(); if(!Backend.currentUser()) $('landing').style.visibility='';
     const user = Backend.currentUser();
     if(user){
       let row = await Backend.loadProfile(user.id);
@@ -1464,7 +1474,6 @@ async function initApp(){
       const verified = extractDiscordHandle(user);
       if(verified){ S.discord = verified; S.discordVerified = true; }
       $('signOutBtn').style.display='inline-block';
-      $('topSignOutBtn').style.display='inline-flex';
       $('enterBtn').style.display='inline-flex';
       $('dataRights').style.display='block';
       if(row && row.is_admin){
@@ -1492,16 +1501,21 @@ async function initApp(){
     Backend.onAuthChange(sess=>{
       const signedIn = !!(sess && sess.user);
       $('signOutBtn').style.display = signedIn ? 'inline-block' : 'none';
-      $('topSignOutBtn').style.display = signedIn ? 'inline-flex' : 'none';
       $('discordBtn').style.display = signedIn ? 'none' : 'inline-flex';
       $('enterBtn').style.display = signedIn ? 'inline-flex' : 'none';
       if(sess?.user?.id !== user?.id) location.reload();   // signed in or out late, or in another tab: start over with the right account
     });
-    Backend.fetchLfgPosts().then(posts=>{ posts?.reverse().forEach(addLfgPost); });
+    Backend.fetchLfgPosts().then(posts=>{
+      posts?.reverse().forEach(addLfgPost);
+      if(!isSignedIn()) return;
+      let id; try{ id=sessionStorage.getItem('playra_seat'); sessionStorage.removeItem('playra_seat'); }catch(e){}
+      pendingSeat = (id && LFG.find(p=>p.id===id)) || pendingSeat;
+      if(S.onboarded) takePendingSeat();
+    });
     if(Backend.currentUser()) Backend.fetchMySeat().then(p=>{ if(p) setSeat(LFG.find(x=>x.id===p.id) || p); });
     Backend.subscribeLfg(post=>{
       addLfgPost(post);
-      if(post.author && !post.mine && !BLOCKED.has(post.userId)) toast(`New ${post.game} squad`, post.title);
+      if(post.author && !post.mine && !BLOCKED.has(post.userId)) toast(`New ${post.game} lobby`, post.title);
     }, updateLfgPost);
     Backend.joinPresence(S.name, count=>{
       $('presenceBadge').style.display='inline-flex';
@@ -1513,6 +1527,12 @@ async function initApp(){
   renderXP(); renderRecs(); renderFriends(); renderQuests(); renderTourMini();
   renderLfgFilters(); renderLfg(); renderMissions(); renderHubs(); renderTours(); renderProfile(); renderDeck(); setupLanding();
   $('moodTxt').textContent=MOODS[moodIdx];
+  if(isSignedIn()) enterApp(true);
+}
+async function shareSite(){
+  const url = location.href.split(/[?#]/)[0];
+  if(navigator.share && matchMedia('(pointer:coarse)').matches) return navigator.share({title:'PLAYRA', text:'Play with me on PLAYRA', url}).catch(()=>{});
+  try{ await navigator.clipboard.writeText(url); toast('Link copied','Send it to a friend'); }catch(e){ prompt('Copy this link', url); }
 }
 initApp();
 
