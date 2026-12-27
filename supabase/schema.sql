@@ -1280,8 +1280,11 @@ create trigger profile_clean
   before insert or update on public.profiles
   for each row execute function public.clean_profile();
 
--- correct handles typed in before this existed
-update public.profiles set discord_handle = '' where discord_handle <> public.discord_name(id);
+-- correct handles typed in before this existed. Triggers off: an old callsign the
+-- filter would refuse today must not make this whole script fail and roll back.
+alter table public.profiles disable trigger user;
+update public.profiles set discord_handle = public.discord_name(id) where discord_handle <> public.discord_name(id);
+alter table public.profiles enable trigger user;
 
 -- ============ INVITES ============
 -- An invite is a question. Saying yes swaps Discord handles, the same deal as
@@ -1498,3 +1501,6 @@ revoke all on function
 -- The deploy reads this and refuses to ship a site this database cannot serve.
 create or replace function public.schema_version()
 returns int language sql immutable as $$ select 4 $$;
+
+-- the result the SQL Editor shows when all of the above worked
+select public.schema_version() as playra_database_version;
