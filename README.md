@@ -1,35 +1,36 @@
-# PLAYRA — Mission-Based Gaming Network
+# PLAYRA
 
 > Don't ask *"what do you play?"* — ask *"what are you trying to accomplish tonight?"*
 
-A cyberpunk-themed social platform prototype for gamers that matches players by **intent** — rank pushes, boss kills, raid groups, tournament rosters — instead of just game titles.
+Players post what they want to get done tonight. Others find the squads chasing the same thing and take an open seat before the lobby starts.
 
-**Zero dependencies. One command to run: open `index.html` in a browser.**
+**No build step: open `index.html` in a browser.** Without Supabase keys it runs in guest mode on clearly marked sample data.
 
-## Features
+## What is in it
 
-- **Cinematic landing** — parallax neon skyline, particle field, scanline sweep, synthesized sound engine (Web Audio, no audio files, mute toggle included)
-- **Gamer Card onboarding** — 3-step identity forge: callsign, avatar, games, voice languages, playstyle DNA, and goals
-- **Command Center** — live radar canvas with sweeping blips, AI-matched teammate recommendations with compatibility scores, daily quests, squad presence
-- **LFG Radar** — live posts with real ticking countdowns (critical state under 5 min), slot fills, game filters, and a broadcast composer
-- **Mission Marketplace** — goal-based matchmaking cards with difficulty ratings and poster reputation
-- **Discover Duos** — draggable swipe deck scoring schedule overlap, comms style, goal alignment, and vibe
-- **Game Hubs** — 9 game worlds, each retuning the entire interface to its signal color
-- **Tournament Hub** — prize pools, roster recruitment, one-tap registration
-- **Living XP economy** — joins, ready checks, invites, and posts grant XP; quests complete; achievements unlock; level-up flashes fire
-- **Squad Rooms** — temporary voice-armed rooms with animated ready checks before lobby handoff
+- **Landing** with a working search: pick a goal and a game, see matching squads, click a seat to take it
+- **Tonight**: every lobby in the next hour placed at the minute it starts, player matches, daily goals
+- **Open seats**: live board with search, sorting, game filters and countdowns
+- **Missions**: longer goals that stay up for days
+- **Find a duo**: drag, buttons or arrow keys, with undo
+- **Games**: open seats, missions and tournaments for one game
+- **Tournaments**, **Gamer card**, squad rooms with ready checks, XP and achievements
+
+## Design
+
+- The recurring shape is a row of seats. Red marks an open seat and the action that takes one; everything else is neutral
+- One typeface, Archivo, self-hosted in `assets/`
+- Photographs only, self-hosted, with sources in `assets/photos/CREDITS.txt`. No publisher artwork
 
 ## Structure
 
 ```
-index.html      # markup: landing, app shell, 7 views, modals
-css/styles.css  # full design system (tokens, glassmorphism, animations, responsive)
-js/app.js       # state, sound engine, canvas radar/particles, swipe physics, XP system
+index.html      # landing, app shell, 7 views, dialogs
+css/styles.css  # tokens and styles
+js/app.js       # state, rendering, interactions
+js/backend.js   # Supabase wrapper, fails soft to guest mode
+assets/         # font and photos
 ```
-
-## Tech
-
-Vanilla HTML/CSS/JS. Canvas 2D for the radar and particles, Web Audio API for synthesized SFX, Pointer Events for swipe physics. Responsive down to mobile (bottom nav), respects `prefers-reduced-motion`.
 
 ## Roadmap
 

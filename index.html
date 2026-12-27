@@ -3,163 +3,151 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PLAYRA — Mission-Based Gaming Network</title>
-<meta name="theme-color" content="#FF1E2D">
-<meta name="description" content="Mission-based gaming network — find teammates by intent, not just game title.">
+<title>PLAYRA: find the player your squad is missing tonight</title>
+<meta name="theme-color" content="#131416">
+<meta name="description" content="Say what you want to get done tonight and find players after the same thing. Rank pushes, raids, boss kills and tournament rosters.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="preload" href="assets/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to main content</a>
 
 <!-- ================= LANDING ================= -->
-<section id="landing" role="region" aria-label="Welcome to PLAYRA">
-  <canvas id="landingCanvas" aria-hidden="true"></canvas>
-  <div class="city back" data-parallax="12"></div>
-  <div class="city front" data-parallax="26"></div>
-  <div class="scan"></div>
-  <div class="landing-inner" data-parallax="-8">
-    <div class="landing-tag">// MISSION-BASED GAMING NETWORK</div>
-    <h1 class="landing-title">PLAY<span class="cut">RA</span></h1>
-    <p class="landing-sub">Don't ask <b>"what do you play?"</b> Ask <b>"what are you trying to accomplish tonight?"</b> Find teammates by intent — rank pushes, boss kills, raid groups, tournament rosters.</p>
-    <div class="enter-wrap">
-      <button class="btn-enter" id="discordBtn" style="display:none">
-        <span class="pulse"></span>
-        <svg viewBox="0 0 24 24" style="width:20px;height:20px;fill:currentColor;vertical-align:-5px;margin-right:8px"><path d="M20.3 4.4A19.7 19.7 0 0015.6 3l-.3.5a13.9 13.9 0 014 1.8 15.9 15.9 0 00-13.8 0 13.6 13.6 0 014-1.8L9.1 3A19.7 19.7 0 004.4 4.4C1.7 8.4 1 12.3 1.3 16.1a19.9 19.9 0 006 3l1-1.3a12.9 12.9 0 01-1.9-.9l.5-.4a14.3 14.3 0 0011.9 0l.5.4a12.9 12.9 0 01-1.9.9l1 1.3a19.8 19.8 0 006-3c.4-4.4-.7-8.3-2.9-11.7zM9 13.7c-.9 0-1.6-.8-1.6-1.9 0-1 .7-1.9 1.6-1.9s1.7.9 1.6 1.9c0 1.1-.7 1.9-1.6 1.9zm6 0c-.9 0-1.6-.8-1.6-1.9 0-1 .7-1.9 1.6-1.9s1.7.9 1.6 1.9c0 1.1-.7 1.9-1.6 1.9z"/></svg>
-        SIGN IN WITH DISCORD
-      </button>
-      <button class="btn-enter" id="enterBtn"><span class="pulse"></span>ENTER THE ARENA</button>
-    </div>
-    <div class="landing-stats">
-      <div class="st"><b>128<span>,402</span></b>OPERATORS ONLINE</div>
-      <div class="st"><b>3,914</b>MISSIONS LIVE</div>
-      <div class="st"><b>96<span>%</span></b>SQUADS FILLED &lt; 5 MIN</div>
-    </div>
-    <div class="landing-features">
-      <div class="lf-box">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="2.5"/></svg>
-        <b>Live LFG Radar</b><span>Real-time posts, filtered by intent, not just game title.</span>
+<div id="landing" role="region" aria-label="Welcome to PLAYRA">
+  <section class="hero">
+    <img class="hero-img" src="assets/photos/hero.webp" alt="" width="2000" height="1333" fetchpriority="high">
+    <header class="land-nav">
+      <div class="logo"><svg class="mark" viewBox="0 0 34 14" aria-hidden="true"><path d="M0 14V4a4 4 0 014-4h2a4 4 0 014 4v10zM12 14V4a4 4 0 014-4h2a4 4 0 014 4v10z"/><path class="open" d="M24.75 13.25V4A3.25 3.25 0 0128 .75h2A3.25 3.25 0 0133.25 4v9.25z"/></svg>PLAYRA</div>
+      <nav aria-label="Landing"><a href="#how">How it works</a><a href="#games">Games</a></nav>
+    </header>
+    <div class="hero-copy">
+      <h1 class="landing-title">Your squad is one player short</h1>
+      <p class="landing-sub">Say what you want to get done tonight. PLAYRA shows you the squads chasing the same thing, with a seat still open.</p>
+      <div class="ask">
+        <label for="ldGoal">Tonight I want to</label>
+        <select id="ldGoal"></select>
+        <label for="ldGame">in</label>
+        <select id="ldGame"></select>
       </div>
-      <div class="lf-box">
-        <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M22 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-        <b>Verified Squads</b><span>Discord-authenticated members with reported behavior removed.</span>
-      </div>
-      <div class="lf-box">
-        <svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 01-10 0z"/><path d="M7 6H4a1 1 0 00-1 1c0 2.2 1.8 4 4 4M17 6h3a1 1 0 011 1c0 2.2-1.8 4-4 4"/></svg>
-        <b>Ranked Tournaments</b><span>Bracket play with real prize pools across every major title.</span>
-      </div>
-      <div class="lf-box">
-        <svg viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9z"/></svg>
-        <b>Instant Matching</b><span>Compatibility scoring on schedule, comms style, and goals.</span>
+      <div class="hero-actions">
+        <button class="btn lg" id="discordBtn" style="display:none">Sign in with Discord</button>
+        <button class="btn lg" id="enterBtn">Find my squad</button>
       </div>
     </div>
-    <footer class="landing-legal">
-      <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · 13+ only
-      <span>Game names and trademarks are the property of their respective owners. PLAYRA is not affiliated with or endorsed by any publisher.</span>
-    </footer>
-  </div>
-</section>
+  </section>
+
+  <section class="land-board" aria-labelledby="ldBoardTitle">
+    <div class="land-head">
+      <h2 id="ldBoardTitle">Open seats for you</h2>
+      <p id="ldNote" aria-live="polite"></p>
+    </div>
+    <div id="ldResults" class="rows"></div>
+  </section>
+
+  <section class="land-how" id="how">
+    <h2>A goal first, a game second</h2>
+    <div class="how-grid">
+      <figure><img src="assets/photos/how.webp" alt="Two players side by side at their screens" loading="lazy" width="1200" height="1500"></figure>
+      <ol>
+        <li><h3>Post the goal, not the game</h3><p>“Need two for Immortal, smokes main” gets answers. Every post counts down and disappears when its lobby starts, so nothing on the board is stale.</p></li>
+        <li><h3>See why someone fits</h3><p>Matches compare games, goals, languages and playstyle, and show you each score.</p></li>
+        <li><h3>Ready up, then swap handles</h3><p>Everyone joins through Discord. Your handle stays hidden until the whole squad has pressed ready.</p></li>
+        <li><h3>Take the squad to a tournament</h3><p>See which rosters are recruiting, what they need and when they play.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="land-games" id="games">
+    <h2>Pick where you are playing</h2>
+    <div class="game-grid" id="ldGames"></div>
+  </section>
+
+  <footer class="landing-legal">
+    <p><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a><a href="assets/photos/CREDITS.txt">Photo credits</a><span>Ages 13 and up</span></p>
+    <p>Game names and trademarks belong to their owners. PLAYRA is not affiliated with or endorsed by any publisher.</p>
+  </footer>
+</div>
 
 <!-- ================= APP ================= -->
 <div id="app">
-  <canvas id="ambientCanvas" aria-hidden="true"></canvas>
-  <!-- sidebar -->
   <aside class="side" role="navigation" aria-label="Primary">
-    <div class="logo"><span class="dot"></span>PLAY<span class="lk">RA</span></div>
+    <div class="logo"><svg class="mark" viewBox="0 0 34 14" aria-hidden="true"><path d="M0 14V4a4 4 0 014-4h2a4 4 0 014 4v10zM12 14V4a4 4 0 014-4h2a4 4 0 014 4v10z"/><path class="open" d="M24.75 13.25V4A3.25 3.25 0 0128 .75h2A3.25 3.25 0 0133.25 4v9.25z"/></svg>PLAYRA</div>
     <button class="nav-btn active" data-view="dash" aria-current="page">
-      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="5" rx="1"/><rect x="13" y="10" width="8" height="11" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/></svg>
-      <span class="txt">Command Center</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg><span class="txt">Tonight</span>
     </button>
     <button class="nav-btn" data-view="lfg">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="2.5"/></svg>
-      <span class="txt">LFG Radar</span><span class="badge" id="lfgBadge">6 LIVE</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13V6a3 3 0 013-3h4a3 3 0 013 3v7M5 11v5a2 2 0 002 2h10a2 2 0 002-2v-5M8 18v3M16 18v3"/></svg><span class="txt">Open seats</span><span class="badge" id="lfgBadge">6</span>
     </button>
     <button class="nav-btn" data-view="missions">
-      <svg viewBox="0 0 24 24"><path d="M12 2l2.4 5.3 5.6.6-4.2 3.9 1.2 5.6L12 14.6 7 17.4l1.2-5.6L4 7.9l5.6-.6z"/></svg>
-      <span class="txt">Missions</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h12l-2.5 4L17 12H5"/></svg><span class="txt">Missions</span>
     </button>
     <button class="nav-btn" data-view="discover">
-      <svg viewBox="0 0 24 24"><path d="M17 3l4 4-9 9H8v-4z"/><path d="M8 21H4a1 1 0 01-1-1v-4"/></svg>
-      <span class="txt">Discover</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11l2 2 4-4"/><circle cx="9" cy="8" r="4"/><path d="M2 21c0-3.5 3.1-5.5 7-5.5s7 2 7 5.5"/></svg><span class="txt">Find a duo</span>
     </button>
     <button class="nav-btn" data-view="hubs">
-      <svg viewBox="0 0 24 24"><path d="M6 9h4M8 7v4M15 8h.01M18 10h.01"/><path d="M17.3 5H6.7a4.7 4.7 0 00-4.6 5.6l.8 5A3.7 3.7 0 006.5 19c1 0 2-.4 2.6-1.2l.9-1a2.6 2.6 0 014 0l.9 1c.7.8 1.6 1.2 2.6 1.2a3.7 3.7 0 003.6-3.4l.8-5A4.7 4.7 0 0017.3 5z"/></svg>
-      <span class="txt">Game Hubs</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h4M8 7v4M15 8h.01M18 10h.01"/><path d="M17.3 5H6.7a4.7 4.7 0 00-4.6 5.6l.8 5A3.7 3.7 0 006.5 19c1 0 2-.4 2.6-1.2l.9-1a2.6 2.6 0 014 0l.9 1c.7.8 1.6 1.2 2.6 1.2a3.7 3.7 0 003.6-3.4l.8-5A4.7 4.7 0 0017.3 5z"/></svg><span class="txt">Games</span>
     </button>
     <button class="nav-btn" data-view="tours">
-      <svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 01-10 0z"/><path d="M7 6H4a1 1 0 00-1 1c0 2.2 1.8 4 4 4M17 6h3a1 1 0 011 1c0 2.2-1.8 4-4 4"/></svg>
-      <span class="txt">Tournaments</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 01-10 0z"/><path d="M7 6H4a1 1 0 00-1 1c0 2.2 1.8 4 4 4M17 6h3a1 1 0 011 1c0 2.2-1.8 4-4 4"/></svg><span class="txt">Tournaments</span>
     </button>
     <button class="nav-btn" data-view="profile">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>
-      <span class="txt">Gamer Card</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg><span class="txt">Gamer card</span>
     </button>
     <div class="spacer"></div>
-    <div class="side-user">
-      <div class="av ring" id="sideAv">R</div>
-      <div><div class="nm" id="sideName">Recruit</div><div class="lv">LVL <span id="sideLvl">1</span> · OPERATOR</div></div>
-    </div>
+    <button class="side-user" onclick="go('profile')" aria-label="Open your gamer card">
+      <span class="av" id="sideAv"></span>
+      <span><span class="nm" id="sideName">Recruit</span><span class="lv">Level <span id="sideLvl">1</span></span></span>
+    </button>
   </aside>
 
-  <!-- main -->
   <div class="main" id="mainContent" role="main" tabindex="-1">
     <div class="topbar" role="banner">
-      <div class="crumb">PLAYRA // <b id="crumbName">COMMAND CENTER</b></div>
+      <div class="crumb" id="crumbName">Tonight</div>
+      <span class="sample-note" id="sampleNote">Sample players and posts</span>
+      <span class="presence" id="presenceBadge" style="display:none"><span id="presenceCount">1</span> online now</span>
       <div class="xpwrap">
-        <div class="lbl"><span class="lvl">LVL <span id="lvlNum">1</span></span><span><span id="xpNow">0</span> / <span id="xpNeed">100</span> XP</span></div>
+        <div class="lbl"><span>Level <span id="lvlNum">1</span></span><span><span id="xpNow">0</span> / <span id="xpNeed">100</span> XP</span></div>
         <div class="xpbar"><i id="xpFill"></i></div>
       </div>
-      <span class="badge live-badge" id="presenceBadge" style="display:none">🟢 <span id="presenceCount">1</span> LIVE</span>
-      <button class="mood" id="moodBtn" aria-label="Change your status"><span class="md-dot" id="moodDot"></span><span id="moodTxt">Grinding</span></button>
-      <button class="icon-btn" id="soundBtn" title="Toggle sound" aria-label="Toggle sound effects" aria-pressed="true">
-        <svg id="soundOnIco" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/></svg>
+      <button class="btn ghost sm" id="moodBtn" aria-label="Change your status"><span id="moodTxt">Grinding</span></button>
+      <button class="icon-btn" id="soundBtn" title="Sound on" aria-label="Sound effects" aria-pressed="true">
+        <svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path class="waves" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/><path class="cross" d="M16 9l6 6M22 9l-6 6"/></svg>
       </button>
-      <button class="btn sm signout-btn" id="topSignOutBtn" title="Sign out" style="display:none">SIGN OUT</button>
+      <button class="btn ghost sm" id="topSignOutBtn" style="display:none">Sign out</button>
     </div>
 
-    <!-- ============ DASH ============ -->
+    <!-- ============ TONIGHT ============ -->
     <section class="view on" id="view-dash">
-      <div class="stack">
-        <div class="panel hero-quest tilt">
-          <div>
-            <div class="eyebrow">TONIGHT'S OBJECTIVE</div>
-            <h2>Welcome back, <span id="heroName">Operator</span>.<br>What are you trying to accomplish?</h2>
-            <p class="sub">Your radar found <b style="color:var(--ink)">3 squads</b> matching your goal, rank window and voice language — two start within 15 minutes.</p>
-            <div style="display:flex;gap:12px;margin-top:20px;flex-wrap:wrap">
-              <button class="btn primary" onclick="go('lfg')">SCAN LFG RADAR</button>
-              <button class="btn ghost" onclick="go('missions')">POST A MISSION</button>
-            </div>
-          </div>
-          <div class="radar-wrap" style="flex:none">
-            <canvas id="radar" width="440" height="440" role="img" aria-label="Radar showing nearby squads matching your goals"></canvas>
-          </div>
+      <div class="view-head">
+        <div><h2>Tonight</h2><p id="tonightSub"></p></div>
+        <button class="btn" onclick="openPost()">Post your goal</button>
+      </div>
+      <div class="panel line-panel">
+        <h3>Lobbies in the next hour</h3>
+        <div class="timeline" id="timeline"></div>
+        <div class="tl-axis" aria-hidden="true"><span>Now</span><span>15 min</span><span>30 min</span><span>45 min</span><span>1 hr</span></div>
+        <div id="tlDetail"></div>
+      </div>
+      <div class="dash-grid">
+        <div class="panel">
+          <h3>Players who fit you</h3>
+          <div class="rows" id="recGrid"></div>
         </div>
-
-        <div class="dash-grid">
-          <div class="stack">
-            <div class="panel">
-              <h3>Recommended teammates <span class="cnt">AI-MATCHED · INTENT + RANK + HOURS</span></h3>
-              <div class="grid-3" id="recGrid"></div>
-            </div>
-            <div class="panel">
-              <h3>Daily quests <span class="cnt" id="questCnt"></span></h3>
-              <div class="quest-row" id="questRow"></div>
-            </div>
+        <div class="stack">
+          <div class="panel">
+            <h3>Today's goals <span class="cnt" id="questCnt"></span></h3>
+            <div id="questRow"></div>
           </div>
-          <div class="stack">
-            <div class="panel">
-              <h3>Squad online <span class="cnt">LIVE</span></h3>
-              <div id="friendList"></div>
-            </div>
-            <div class="panel">
-              <h3>Tournament radar</h3>
-              <div class="radar-legend" id="tourMini"></div>
-              <button class="btn sm ghost" style="margin-top:14px" onclick="go('tours')">OPEN TOURNAMENT HUB →</button>
-            </div>
+          <div class="panel" id="friendPanel">
+            <h3>Your squad</h3>
+            <div id="friendList"></div>
+          </div>
+          <div class="panel">
+            <h3>Next tournaments <button class="link" onclick="go('tours')">See all</button></h3>
+            <div id="tourMini"></div>
           </div>
         </div>
       </div>
@@ -168,45 +156,40 @@
     <!-- ============ LFG ============ -->
     <section class="view" id="view-lfg">
       <div class="view-head">
-        <div>
-          <div class="eyebrow">LIVE POSTS · AUTO-EXPIRING</div>
-          <h2>LFG Radar</h2>
-          <p>Squads forming right now. Posts expire when the lobby starts — no dead listings, no ghost servers.</p>
-        </div>
-        <button class="btn hot" onclick="openPost()">+ BROADCAST LFG</button>
+        <div><h2>Open seats</h2><p>Click an open seat to take it. Posts disappear when the lobby starts.</p></div>
+        <button class="btn" onclick="openPost()">Post your goal</button>
+      </div>
+      <div class="tools">
+        <input class="f-input search" id="lfgSearch" type="search" placeholder="Search goals, roles, regions" aria-label="Search open seats">
+        <select class="f-input" id="lfgSort" aria-label="Sort open seats">
+          <option value="soon">Starting soonest</option><option value="full">Nearly full</option><option value="open">Most seats open</option>
+        </select>
       </div>
       <div class="filter-bar" id="lfgFilters"></div>
-      <div id="lfgList"></div>
+      <div id="lfgList" class="rows"></div>
     </section>
 
     <!-- ============ MISSIONS ============ -->
     <section class="view" id="view-missions">
       <div class="view-head">
-        <div>
-          <div class="eyebrow">GOAL-BASED MATCHMAKING</div>
-          <h2>Mission Marketplace</h2>
-          <p>Connect around objectives, not just games. Post what you're trying to accomplish and let the right players find you.</p>
-        </div>
-        <button class="btn primary" onclick="openMissionPost()">+ POST MISSION</button>
+        <div><h2>Missions</h2><p>Longer goals that take days, not one lobby. They stay up until the author closes them.</p></div>
+        <button class="btn" onclick="openMissionPost()">Post a mission</button>
       </div>
-      <div class="grid-3" id="missionGrid"></div>
+      <div class="filter-bar" id="missionFilters"></div>
+      <div class="mission-grid" id="missionGrid"></div>
     </section>
 
     <!-- ============ DISCOVER ============ -->
     <section class="view" id="view-discover">
       <div class="view-head">
-        <div>
-          <div class="eyebrow">COMPATIBILITY ENGINE</div>
-          <h2>Discover Duos</h2>
-          <p>Swipe through operators scored on schedule overlap, comms style, goals and vibe — not just rank. Drag the card or use the controls.</p>
-        </div>
+        <div><h2>Find a duo</h2><p>Drag the card or use the buttons<span class="discover-hint">. Left and right arrow keys work too</span>.</p></div>
       </div>
       <div class="swipe-stage">
         <div class="deck" id="deck"></div>
         <div class="swipe-actions">
-          <button class="sw-btn skip" id="btnSkip" title="Skip"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-          <button class="sw-btn info" title="Full profile" onclick="toast('🔎','Profile expanded','Full stat breakdown coming to this prototype')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>
-          <button class="sw-btn invite" id="btnInvite" title="Invite to squad"><svg viewBox="0 0 24 24"><path d="M16 11l2 2 4-4"/><circle cx="9" cy="8" r="4"/><path d="M2 21c0-3.5 3.1-5.5 7-5.5s7 2 7 5.5"/></svg></button>
+          <button class="btn ghost lg" id="btnSkip">Skip</button>
+          <button class="btn ghost lg" id="btnUndo" disabled>Undo</button>
+          <button class="btn lg" id="btnInvite">Invite</button>
         </div>
       </div>
     </section>
@@ -214,85 +197,56 @@
     <!-- ============ HUBS ============ -->
     <section class="view" id="view-hubs">
       <div class="view-head">
-        <div>
-          <div class="eyebrow">EVERY GAME, ITS OWN WORLD</div>
-          <h2>Game Hubs</h2>
-          <p>Each hub carries its own theme, live LFG feed, clans and tournament pipeline. Select a hub to retune the interface.</p>
-        </div>
+        <div><h2>Games</h2><p>Pick a game to see its open seats, missions and tournaments together.</p></div>
       </div>
-      <div class="game-carousel" id="gameCarousel">
-        <div class="gc-viewport"><div class="gc-track" id="gcTrack"></div></div>
-        <button class="gc-arrow prev" id="gcPrev" aria-label="Previous game">‹</button>
-        <button class="gc-arrow next" id="gcNext" aria-label="Next game">›</button>
-        <div class="gc-dots" id="gcDots"></div>
-      </div>
-      <div class="grid-3" id="hubGrid"></div>
+      <div class="game-grid" id="hubGrid"></div>
       <div class="hub-detail" id="hubDetail"></div>
     </section>
 
     <!-- ============ TOURNAMENTS ============ -->
     <section class="view" id="view-tours">
       <div class="view-head">
-        <div>
-          <div class="eyebrow">RECRUITMENT OPEN</div>
-          <h2>Tournament Hub</h2>
-          <p>Rosters recruiting, scrims scheduling, prize pools live. Register solo and get drafted, or bring your clan.</p>
-        </div>
-        <button class="btn primary" id="newTourBtn" style="display:none" onclick="openTourPost()">+ NEW TOURNAMENT</button>
+        <div><h2>Tournaments</h2><p>Rosters that are recruiting, and what each one still needs.</p></div>
+        <button class="btn" id="newTourBtn" style="display:none" onclick="openTourPost()">New tournament</button>
       </div>
-      <div id="tourList"></div>
+      <div id="tourList" class="rows"></div>
     </section>
 
     <!-- ============ PROFILE ============ -->
     <section class="view" id="view-profile">
       <div class="view-head">
-        <div>
-          <div class="eyebrow">REPUTATION IS EARNED, NOT CLAIMED</div>
-          <h2>Gamer Card</h2>
-          <p>Endorsements come only from completed sessions — every badge on this card was given by a real teammate.</p>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="btn ghost sm" onclick="onboardOpen(true)">EDIT CARD</button>
-          <button class="btn hot sm" id="metricsBtn" style="display:none" onclick="openMetrics()">METRICS</button>
-        <button class="btn hot sm" id="modBtn" style="display:none" onclick="openModQueue()">REPORT QUEUE</button>
-          <button class="btn ghost sm" id="signOutBtn" style="display:none">SIGN OUT</button>
+        <div><h2>Gamer card</h2><p>What other players see before they give you a seat.</p></div>
+        <div class="btn-row">
+          <button class="btn ghost" onclick="onboardOpen(true)">Edit card</button>
+          <button class="btn ghost" id="metricsBtn" style="display:none" onclick="openMetrics()">Metrics</button>
+          <button class="btn ghost" id="modBtn" style="display:none" onclick="openModQueue()">Report queue</button>
+          <button class="btn ghost" id="signOutBtn" style="display:none">Sign out</button>
         </div>
       </div>
-      <div class="gamer-card" style="margin-bottom:18px">
-        <div class="gc-in">
-          <div class="gc-head">
-            <div class="av ring" id="gcAv">R</div>
-            <div>
-              <h2 id="gcName">Recruit</h2>
-              <div class="ht" id="gcHandle">@recruit · MUMBAI SERVER · LVL <span id="gcLvl">1</span></div>
-              <div class="rec-tags" style="margin-top:10px" id="gcTags"></div>
-            </div>
-            <div class="compat" style="margin-left:auto">
-              <b id="gcRep">4.9</b><span>REPUTATION</span>
-            </div>
-          </div>
+      <div class="gamer-card panel">
+        <span class="av" id="gcAv"></span>
+        <div class="gc-id">
+          <h2 id="gcName">Recruit</h2>
+          <div class="muted" id="gcHandle">@recruit, level <span id="gcLvl">1</span></div>
         </div>
+        <dl id="gcTags"></dl>
       </div>
       <div class="grid-2">
         <div class="panel">
-          <h3>Endorsements <span class="cnt">FROM 214 SESSIONS</span></h3>
+          <h3>Endorsements <span class="cnt">From players you squadded with</span></h3>
           <div id="endorseList"></div>
         </div>
         <div class="panel">
           <h3>Achievements <span class="cnt" id="achCnt"></span></h3>
-          <div class="badge-grid" id="achGrid"></div>
+          <div id="achGrid"></div>
         </div>
       </div>
-      <div class="panel" id="dataRights" style="margin-top:20px;display:none">
+      <div class="panel" id="dataRights" style="display:none">
         <h3>Your data</h3>
-        <p style="color:var(--ink-dim);font-size:14.5px;margin-bottom:16px;max-width:640px">
-          Download everything PLAYRA holds about you, or delete your account outright.
-          Deleting removes your profile, posts, missions, squad history and endorsements
-          permanently — it cannot be undone.
-        </p>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="btn sm ghost" onclick="downloadMyData()">DOWNLOAD MY DATA</button>
-          <button class="btn sm ghost" style="color:var(--danger);border-color:rgba(255,59,71,.4)" onclick="confirmDeleteAccount()">DELETE MY ACCOUNT</button>
+        <p class="body">Download everything PLAYRA holds about you, or delete your account. Deleting removes your profile, posts, missions, squad history and endorsements for good.</p>
+        <div class="btn-row">
+          <button class="btn sm ghost" onclick="downloadMyData()">Download my data</button>
+          <button class="btn sm ghost danger" onclick="confirmDeleteAccount()">Delete my account</button>
         </div>
       </div>
     </section>
@@ -300,23 +254,22 @@
 </div>
 
 <!-- ============ ONBOARDING MODAL ============ -->
-<div class="overlay" role="dialog" aria-modal="true" id="onboardOv">
+<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="onboardOvT" id="onboardOv">
   <div class="panel modal">
-    <div class="eyebrow" style="margin-bottom:14px">IDENTITY FORGE</div>
-    <h2>Build your Gamer Card</h2>
-    <p class="m-sub">No boring forms. Pick your identity — everything becomes searchable tags for the matchmaking engine.</p>
+    <h2 id="onboardOvT">Make your gamer card</h2>
+    <p class="m-sub">This is what other players see before they give you a seat.</p>
     <div class="steps"><i class="on" id="st1"></i><i id="st2"></i><i id="st3"></i></div>
 
     <div id="obStep1">
       <label class="f-label">Callsign</label>
       <input class="f-input" id="obName" maxlength="16" placeholder="e.g. NightRaven" autocomplete="off">
-      <label class="f-label">Discord handle <span id="obDiscordNote" style="text-transform:none;letter-spacing:0;color:var(--ink-mute)">— shared with your squad only after everyone readies up</span></label>
+      <label class="f-label">Discord handle <span id="obDiscordNote" style="color:var(--muted)">(your squad sees it once everyone is ready)</span></label>
       <input class="f-input" id="obDiscord" maxlength="37" placeholder="e.g. nightraven" autocomplete="off">
-      <label class="f-label">Avatar core</label>
+      <label class="f-label">Picture</label>
       <div class="av-pick" id="avPick"></div>
       <label class="f-label" id="ageLabel">Your age</label>
       <div class="chip-cloud" id="agePick" role="radiogroup" aria-labelledby="ageLabel"></div>
-      <p class="privacy-note">🔒 Your callsign and games are visible to everyone. Your Discord handle is only ever shown to squadmates who ready up with you in the same room — never posted publicly.
+      <p class="privacy-note">Your callsign and games are visible to everyone. Your Discord handle is only ever shown to squadmates who ready up with you in the same room. It is never posted publicly.
       By continuing you agree to our <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>. PLAYRA is not available to under-13s.</p>
     </div>
 
@@ -328,60 +281,56 @@
     </div>
 
     <div id="obStep3" style="display:none">
-      <label class="f-label">Playstyle DNA</label>
+      <label class="f-label">How you play</label>
       <div class="chip-cloud" id="stylePick"></div>
-      <label class="f-label">What are you here to accomplish?</label>
+      <label class="f-label">What you want to get done</label>
       <div class="chip-cloud" id="goalPick"></div>
     </div>
 
     <div class="modal-foot">
-      <button class="btn ghost" id="obBack" style="visibility:hidden">← BACK</button>
-      <button class="btn primary" id="obNext">CONTINUE →</button>
+      <button class="btn ghost" id="obBack" style="visibility:hidden">Back</button>
+      <button class="btn" id="obNext">Continue</button>
     </div>
   </div>
 </div>
 
 <!-- ============ SQUAD ROOM MODAL ============ -->
-<div class="overlay" role="dialog" aria-modal="true" id="roomOv">
-  <div class="panel modal" style="--accent:var(--lime)">
-    <div class="eyebrow" style="--accent:var(--lime);margin-bottom:14px">TEMPORARY SQUAD ROOM</div>
-    <h2 id="roomTitle">Squad Room</h2>
-    <p class="m-sub" id="roomSub">Voice channel armed. Everyone presses READY, then the room hands off to the game lobby.</p>
-    <div class="voice-wave"><i></i><i></i><i></i><i></i><i></i></div>
+<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="roomTitle" id="roomOv">
+  <div class="panel modal">
+    <h2 id="roomTitle">Squad room</h2>
+    <p class="m-sub" id="roomSub">Everyone presses ready, then you head to the lobby.</p>
     <div class="room-members" id="roomMembers"></div>
-    <div class="countdown" style="justify-content:center;margin-bottom:6px"><span class="cd-dot"></span>LOBBY STARTS IN <span class="mono" id="roomCd">05:00</span></div>
+    <p class="room-cd">Lobby starts in <b id="roomCd">05:00</b></p>
     <div class="modal-foot">
-      <button class="btn ghost" onclick="closeRoom()">LEAVE ROOM</button>
-      <button class="btn primary" id="readyBtn" style="border-color:rgba(255,255,255,.5);color:var(--lime)">PRESS READY</button>
+      <button class="btn ghost" onclick="closeRoom()">Leave room</button>
+      <button class="btn" id="readyBtn">I'm ready</button>
     </div>
   </div>
 </div>
 
 <!-- ============ POST MODAL ============ -->
-<div class="overlay" role="dialog" aria-modal="true" id="postOv">
+<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="postOvT" id="postOv">
   <div class="panel modal">
-    <div class="eyebrow" style="margin-bottom:14px">BROADCAST</div>
-    <h2>Post a mission</h2>
-    <p class="m-sub">Lead with the goal. Intent-first posts fill 3× faster than "anyone wanna play?"</p>
+    <h2 id="postOvT">Post your goal</h2>
+    <p class="m-sub">Say what you want to get done and who you still need.</p>
     <label class="f-label">Objective</label>
-    <input class="f-input" id="postGoal" placeholder="e.g. Push Immortal — need smokes main, mic required">
+    <input class="f-input" id="postGoal" placeholder="e.g. Push Immortal, need a smokes main with a mic">
     <label class="f-label">Game</label>
     <div class="chip-cloud" id="postGame"></div>
-    <label class="f-label">Expires in</label>
+    <label class="f-label">Lobby starts within</label>
     <div class="chip-cloud" id="postExp"></div>
     <div class="modal-foot">
-      <button class="btn ghost" onclick="closeOv('postOv')">CANCEL</button>
-      <button class="btn hot" id="postSend">BROADCAST →</button>
+      <button class="btn ghost" onclick="closeOv('postOv')">Cancel</button>
+      <button class="btn" id="postSend">Post it</button>
     </div>
   </div>
 </div>
 
 <!-- ============ MISSION COMPOSER ============ -->
-<div class="overlay" role="dialog" aria-modal="true" id="missionOv">
+<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="missionOvT" id="missionOv">
   <div class="panel modal">
-    <div class="eyebrow" style="margin-bottom:14px">MISSION MARKETPLACE</div>
-    <h2>Post a mission</h2>
-    <p class="m-sub">Missions are goals, not sessions — they stay up until you close them, so the right people can find you over days, not minutes.</p>
+    <h2 id="missionOvT">Post a mission</h2>
+    <p class="m-sub">A mission stays up until you close it, so the right player has days to find it.</p>
     <label class="f-label">Objective</label>
     <input class="f-input" id="mpGoal" maxlength="90" placeholder="e.g. Reach Radiant before the episode ends">
     <label class="f-label">Detail</label>
@@ -391,22 +340,21 @@
     <label class="f-label">Difficulty</label>
     <div class="chip-cloud" id="mpDiff"></div>
     <div class="modal-foot">
-      <button class="btn ghost" onclick="closeOv('missionOv')">CANCEL</button>
-      <button class="btn primary" id="mpSubmit" onclick="submitMission()">POST MISSION →</button>
+      <button class="btn ghost" onclick="closeOv('missionOv')">Cancel</button>
+      <button class="btn" id="mpSubmit" onclick="submitMission()">Post mission</button>
     </div>
   </div>
 </div>
 
 <!-- ============ TOURNAMENT COMPOSER (admins only) ============ -->
-<div class="overlay" role="dialog" aria-modal="true" id="tourOv">
+<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="tourOvT" id="tourOv">
   <div class="panel modal">
-    <div class="eyebrow" style="margin-bottom:14px">ORGANISER</div>
-    <h2>Publish a tournament</h2>
-    <p class="m-sub">Only admins can publish — tournaments advertise prize money, so this is deliberately not open to every account.</p>
+    <h2 id="tourOvT">Publish a tournament</h2>
+    <p class="m-sub">Only admins can publish, because tournaments advertise prize money.</p>
     <label class="f-label">Name</label>
     <input class="f-input" id="tpName" maxlength="70" placeholder="e.g. Mumbai Ascension Cup">
     <label class="f-label">Requirements</label>
-    <input class="f-input" id="tpNeed" maxlength="90" placeholder="e.g. 2 rosters recruiting · Immortal+">
+    <input class="f-input" id="tpNeed" maxlength="90" placeholder="e.g. 2 rosters recruiting, Immortal and up">
     <label class="f-label">Prize pool</label>
     <input class="f-input" id="tpPrize" maxlength="30" placeholder="e.g. ₹1,00,000">
     <label class="f-label">Starts on</label>
@@ -414,66 +362,61 @@
     <label class="f-label">Game</label>
     <div class="chip-cloud" id="tpGame"></div>
     <div class="modal-foot">
-      <button class="btn ghost" onclick="closeOv('tourOv')">CANCEL</button>
-      <button class="btn primary" id="tpSubmit" onclick="submitTournament()">PUBLISH →</button>
+      <button class="btn ghost" onclick="closeOv('tourOv')">Cancel</button>
+      <button class="btn" id="tpSubmit" onclick="submitTournament()">Publish</button>
     </div>
   </div>
 </div>
 
 <!-- ============ METRICS DASHBOARD (admins only) ============ -->
-<div class="overlay" role="dialog" aria-modal="true" id="metricsOv">
+<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="metricsOvT" id="metricsOv">
   <div class="panel modal" style="max-width:760px">
-    <div class="eyebrow" style="margin-bottom:14px">ANALYTICS</div>
-    <h2>Product metrics</h2>
-    <p class="m-sub">Live numbers from your own database — no third-party analytics, so nothing about your users leaves your project.</p>
+    <h2 id="metricsOvT">Product metrics</h2>
+    <p class="m-sub">Live numbers from your own database. No third-party analytics.</p>
     <div id="metricsBody"></div>
     <div class="modal-foot">
-      <button class="btn ghost" onclick="closeOv('metricsOv')">CLOSE</button>
+      <button class="btn ghost" onclick="closeOv('metricsOv')">Close</button>
     </div>
   </div>
 </div>
 
 <!-- ============ MODERATION QUEUE (admins only) ============ -->
-<div class="overlay" role="dialog" aria-modal="true" id="modOv">
+<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="modOvT" id="modOv">
   <div class="panel modal" style="max-width:820px">
-    <div class="eyebrow" style="margin-bottom:14px">MODERATION</div>
-    <h2>Report queue</h2>
+    <h2 id="modOvT">Report queue</h2>
     <p class="m-sub">Every report filed across PLAYRA, newest first. Banning is immediate and blocks posting, endorsing and XP.</p>
     <div id="modQueue"></div>
     <div class="modal-foot">
-      <button class="btn ghost" onclick="closeOv('modOv')">CLOSE</button>
+      <button class="btn ghost" onclick="closeOv('modOv')">Close</button>
     </div>
   </div>
 </div>
 
 <!-- ============ ENDORSE MODAL ============ -->
-<div class="overlay" role="dialog" aria-modal="true" id="endorseOv">
+<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="endorseOvT" id="endorseOv">
   <div class="panel modal" style="max-width:420px">
-    <div class="eyebrow" style="margin-bottom:14px">GIVE CREDIT</div>
-    <h2>Endorse <span id="endorseTarget">Operator</span></h2>
-    <p class="m-sub">Pick what stood out. Endorsements are public and visible on their Gamer Card.</p>
+    <h2 id="endorseOvT">Endorse <span id="endorseTarget">player</span></h2>
+    <p class="m-sub">Pick what stood out. Endorsements are public and visible on their gamer card.</p>
     <div class="chip-cloud" id="endorseTraits"></div>
     <div class="modal-foot">
-      <button class="btn ghost" onclick="closeOv('endorseOv')">CLOSE</button>
+      <button class="btn ghost" onclick="closeOv('endorseOv')">Close</button>
     </div>
   </div>
 </div>
 
 <!-- ============ REPORT MODAL ============ -->
-<div class="overlay" role="dialog" aria-modal="true" id="reportOv">
-  <div class="panel modal" style="max-width:420px;--accent:var(--danger)">
-    <div class="eyebrow" style="margin-bottom:14px;--accent:var(--danger);color:var(--danger)">FLAG A PROBLEM</div>
-    <h2>Report <span id="reportTarget">Operator</span></h2>
+<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="reportOvT" id="reportOv">
+  <div class="panel modal" style="max-width:420px">
+    <h2 id="reportOvT">Report <span id="reportTarget">player</span></h2>
     <p class="m-sub">This goes to manual review, not a public callout. Pick what happened.</p>
     <div class="chip-cloud" id="reportReasons"></div>
     <div class="modal-foot">
-      <button class="btn ghost" onclick="closeOv('reportOv')">CANCEL</button>
+      <button class="btn ghost" onclick="closeOv('reportOv')">Cancel</button>
     </div>
   </div>
 </div>
 
 <div id="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
-<div id="lvlFlash"><div class="lf" id="lvlTxt">LEVEL UP</div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="js/config.js"></script>

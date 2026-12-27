@@ -1,12 +1,12 @@
 {
-  "name": "PLAYRA — Mission-Based Gaming Network",
+  "name": "PLAYRA",
   "short_name": "PLAYRA",
-  "description": "Find teammates by intent — rank pushes, boss kills, raid groups, tournament rosters.",
+  "description": "Find the player your squad is missing tonight.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#060606",
-  "theme_color": "#FF1E2D",
+  "background_color": "#131416",
+  "theme_color": "#131416",
   "orientation": "portrait-primary",
   "icons": [
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }

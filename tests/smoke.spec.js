@@ -23,17 +23,50 @@ async function enterApp(page, name = 'TestOp') {
   await page.waitForTimeout(400);
 }
 
-test('landing renders and the 3D canvas paints', async ({ page }) => {
+test('landing renders with its photo and a working goal search', async ({ page }) => {
   await page.goto('/index.html');
-  await page.waitForTimeout(1600);
-  await expect(page.locator('.landing-title')).toContainText('PLAY');
-  const painted = await page.evaluate(() => {
-    const c = document.getElementById('landingCanvas');
-    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-    let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
-    return n;
-  });
-  expect(painted).toBeGreaterThan(1000);
+  await expect(page.locator('.landing-title')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.querySelector('.hero-img').naturalWidth)).toBeGreaterThan(1000);
+  await page.selectOption('#ldGame', 'CS2');
+  await page.selectOption('#ldGoal', 'Tournament Roster');
+  await expect(page.locator('#ldResults .row').first()).toContainText('CS2');
+  await expect(page.locator('#ldNote')).toContainText('exact goal');
+});
+
+test('a seat picked on the landing page is held through onboarding', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.selectOption('#ldGame', 'CS2');
+  await page.locator('#ldResults .row').first().locator('button.seat').first().click();
+  await page.fill('#obName', 'Seated');
+  await page.locator('#agePick .chip').first().click();
+  for (let i = 0; i < 3; i++) await page.click('#obNext');
+  await expect(page.locator('#roomOv')).toHaveClass(/on/);
+  await expect(page.locator('#roomSub')).toContainText('CS2');
+});
+
+test('leaving a sample room gives the seat back', async ({ page }) => {
+  await enterApp(page);
+  await page.click('button.nav-btn[data-view="lfg"]');
+  const seats = () => page.evaluate(() => LFG.find(p => p.game === 'Valorant').filled);
+  const before = await seats();
+  await page.locator('#lfgList .row', { hasText: 'Valorant' }).locator('button.seat').first().click();
+  expect(await seats()).toBe(before + 1);
+  await page.click('#roomOv .btn.ghost');
+  expect(await seats()).toBe(before);
+});
+
+test('board search filters, and undo brings a skipped duo back', async ({ page }) => {
+  await enterApp(page);
+  await page.click('button.nav-btn[data-view="lfg"]');
+  await page.fill('#lfgSearch', 'dragon');
+  await expect(page.locator('#lfgList .row')).toHaveCount(1);
+  await page.click('button.nav-btn[data-view="discover"]');
+  const top = page.locator('.swipe-card:not(.behind):not(.behind2) .sc-head b');
+  await expect(top).toHaveText('Nyx');
+  await page.keyboard.press('ArrowLeft');
+  await expect(top).toHaveText('Draco');
+  await page.click('#btnUndo');
+  await expect(top).toHaveText('Nyx');
 });
 
 test('age gate blocks onboarding until answered', async ({ page }) => {
@@ -72,11 +105,11 @@ test('guest XP still increments locally', async ({ page }) => {
   expect(await page.evaluate(() => S.xp)).toBeGreaterThan(before);
 });
 
-test('no publisher CDN art is hotlinked', async ({ page }) => {
+test('no art or fonts are hotlinked', async ({ page }) => {
   const external = [];
   page.on('request', r => {
     const u = r.url();
-    if (/steamstatic|ddragon|valorant-api/.test(u)) external.push(u);
+    if (/steamstatic|ddragon|valorant-api|unsplash|googleapis|gstatic/.test(u)) external.push(u);
   });
   await enterApp(page);
   await page.click('button.nav-btn[data-view="hubs"]');
