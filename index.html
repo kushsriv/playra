@@ -128,8 +128,8 @@
     <section class="view on" id="view-dash">
       <div class="lobby" id="lobby">
         <div class="lobby-photo" id="lobbyPhoto"><img id="lobbyImg" alt=""></div>
-        <div class="lobby-top"><h2>Play</h2><p id="tonightSub"></p><button class="btn" id="heroPost" onclick="openPost()">Create a lobby</button></div>
         <div class="lobby-main" id="tlDetail"></div>
+        <div class="dock" id="playGames" role="group" aria-label="Pick a game"></div>
       </div>
       <div id="lfgSection">
         <h2 class="sec">All lobbies</h2>
@@ -156,16 +156,22 @@
 
     <!-- ============ MISSIONS ============ -->
     <section class="view" id="view-missions">
+      <div class="head-photo"><img src="assets/photos/lol.webp" alt="" loading="lazy"></div>
       <div class="view-head">
         <div><h2>Missions</h2><p>Longer goals that take days, not one lobby. They stay up until the author closes them.</p></div>
         <button class="btn" onclick="openMissionPost()">Post a mission</button>
       </div>
       <div class="filter-bar" id="missionFilters"></div>
       <div class="mission-grid" id="missionGrid"></div>
+      <div id="ideaSection">
+        <h2 class="sec">Ideas to start from</h2>
+        <div class="mission-grid" id="ideaGrid"></div>
+      </div>
     </section>
 
     <!-- ============ DISCOVER ============ -->
     <section class="view" id="view-discover">
+      <div class="head-photo"><img src="assets/photos/arena.webp" alt="" loading="lazy"></div>
       <div class="view-head">
         <div><h2>Players</h2><p>Invite someone you like the look of. If they say yes, you swap Discord handles.</p></div>
       </div>
@@ -193,6 +199,7 @@
 
     <!-- ============ HUBS ============ -->
     <section class="view" id="view-hubs">
+      <div class="head-photo"><img id="hubPhoto" src="assets/photos/valorant.webp" alt="" loading="lazy"></div>
       <div class="view-head">
         <div><h2>Games</h2><p>Pick a game to see its lobbies, missions and tournaments.</p></div>
       </div>
@@ -203,6 +210,7 @@
 
     <!-- ============ TOURNAMENTS ============ -->
     <section class="view" id="view-tours">
+      <div class="head-photo"><img id="tourPhoto" src="assets/photos/apex.webp" alt="" loading="lazy"></div>
       <div class="view-head">
         <div><h2>Tournaments</h2><p>Rosters that are recruiting, and what each one still needs.</p></div>
         <button class="btn" id="newTourBtn" style="display:none" onclick="openTourPost()">New tournament</button>
@@ -212,6 +220,7 @@
 
     <!-- ============ PROFILE ============ -->
     <section class="view" id="view-profile">
+      <div class="head-photo"><img id="gcPhoto" src="assets/photos/valorant.webp" alt="" loading="lazy"></div>
       <div class="view-head">
         <div><h2>You</h2><p>This is what other players see.</p></div>
         <div class="btn-row">

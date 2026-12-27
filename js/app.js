@@ -124,7 +124,7 @@ const photo = n => `assets/photos/${n}.webp`;
 const gameBy = n => GAMES.find(g=>g.n===n) || GAMES[0];
 /* the room takes on the colour of the game in front of you */
 const glow = n => { const root=document.documentElement;
-  n ||= {dash:()=>tlSel?.game, missions:()=>missionList().at(-1)?.game, tours:()=>tourList().at(-1)?.game, discover:()=>DECK[deckIdx]?.game, hubs:()=>hubSel}[root.dataset.view||'dash']?.();
+  n ||= {dash:()=>document.querySelector('#playGames [aria-pressed=true]')?.dataset.game, missions:()=>missionList().at(-1)?.game, tours:()=>tourList().at(-1)?.game, discover:()=>DECK[deckIdx]?.game, hubs:()=>hubSel}[root.dataset.view||'dash']?.();
   root.style.setProperty('--glow', gameBy(n || S.games[0]).tint); };
 
 let LFG = Backend.enabled ? [] : [   // samples are for the demo without a backend, never for real visitors
@@ -629,29 +629,27 @@ function renderQuests(){
   $('questCnt').innerHTML = `${QUESTS.filter(q=>S.quests[q.id]).length} of ${QUESTS.length}, resets in <span class="cd" data-expires="${nextUtcDay()}"></span>`;
   tickCountdown($('questCnt').lastChild);
 }
-/* The lobby that starts first, large. */
-let tlSel = null;
+/* The game you picked, filling the screen, with the lobby in it that starts first. */
+let tlSel = null, heroGame = '';
 function renderHero(){
-  const open = LFG.filter(openSeats).sort((a,b)=>a.expiresAt-b.expiresAt);
-  tlSel = LFG.find(isMySeat) || open[0] || null;
-  $('tonightSub').textContent = open.length ? `${plural(open.reduce((n,p)=>n+openSeats(p),0),'open seat')} in ${plural(open.length,'lobby')}` : '';
-  $('heroPost').hidden = !tlSel || !!seatHeld();
-  const p=tlSel, d=$('tlDetail'), key=p ? `${p.id||p.title}|${p.filled}|${isMySeat(p)}` : 'none';
-  if(d.dataset.key===key) return;      // same lobby, same seats: leave it alone
-  const swap = d.dataset.key?.split('|')[0]!==key.split('|')[0];
-  const art=gameBy(p ? p.game : S.games[0]).art;
-  d.dataset.key=key; d.innerHTML='';
-  $('lobbyImg').src=photo(art); if(document.documentElement.dataset.view==='dash') glow(); window.Stage?.lobby?.show(art);
-  if(!p){
-    d.appendChild(el(`<div class="lobby-card"><h3>Start the first lobby</h3><p class="row-meta">Say what you want to play. Other players see it and can join until it starts.</p>
-      <div class="lobby-act"><button class="btn lg" onclick="openPost()">Create a lobby</button><button class="btn lg ghost" onclick="shareSite()">Invite a friend</button></div></div>`));
-    return;
-  }
-  const c=el(`<div class="lobby-card ${swap?'in':''}"><p class="lobby-game">${esc(p.game)} <span class="cd" data-expires="${p.expiresAt||''}"></span></p>
-    <h3>${esc(p.title)}</h3><p class="row-meta">${esc([...p.tags,p.author?`by ${p.author}`:''].filter(Boolean).join(', '))}</p>
-    <div class="lobby-act">${seatsHtml(p)}<button class="btn lg take">${joinLabel(p)}</button></div></div>`);
-  c.querySelectorAll('.take').forEach(b=>b.onclick=()=>joinSquad(p));
-  d.appendChild(c); tickCountdown(c.querySelector('.cd'));
+  const soon = LFG.filter(openSeats).sort((a,b)=>a.expiresAt-b.expiresAt), mine = LFG.find(isMySeat);
+  const g = gameBy(heroGame || (mine||soon[0])?.game || S.games[0]);
+  const p = tlSel = mine?.game===g.n ? mine : soon.find(x=>x.game===g.n) || null;
+  document.querySelectorAll('#playGames .game-tile').forEach(t=>t.setAttribute('aria-pressed', t.dataset.game===g.n));
+  const d=$('tlDetail'), key=`${g.n}|${p ? `${p.id||p.title}|${p.filled}|${isMySeat(p)}` : !!seatHeld()}`;
+  if(d.dataset.key===key) return;      // same game, same seats: leave it alone
+  const swap = d.dataset.key?.split('|')[0]!==g.n;
+  d.dataset.key=key;
+  if(swap){ const k=$('playGames'), t=k.querySelector('[aria-pressed=true]'); if(t) k.scrollTo({left:t.offsetLeft-(k.clientWidth-t.offsetWidth)/2, behavior:'smooth'}); $('lobbyImg').src=photo(g.art); if(document.documentElement.dataset.view==='dash') glow(); window.Stage?.lobby?.show(g.art); }
+  d.innerHTML = p ? `<div class="lobby-card ${swap?'in':''}"><p class="lobby-game">${esc(p.game)} <span class="cd" data-expires="${p.expiresAt||''}"></span></p>
+      <h2>${esc(p.title)}</h2><p class="row-meta">${esc([...p.tags,p.author?`by ${p.author}`:''].filter(Boolean).join(', '))}</p>
+      <div class="lobby-act">${seatsHtml(p)}<button class="btn lg take">${joinLabel(p)}</button>${seatHeld()?'':'<button class="btn lg ghost make">Create your own</button>'}</div></div>`
+    : `<div class="lobby-card ${swap?'in':''}"><p class="lobby-game">${g.kind}</p><h2 class="name">${g.n}</h2>
+      <p class="row-meta">No open lobbies yet. Create one and other players can join you.</p>
+      <div class="lobby-act"><button class="btn lg make">Create a lobby</button><button class="btn lg ghost" onclick="shareSite()">Invite a friend</button></div></div>`;
+  d.querySelectorAll('.take').forEach(b=>b.onclick=()=>joinSquad(p));
+  if(d.querySelector('.make')) d.querySelector('.make').onclick=()=>{ postGameSel=g.n; openPost(); };
+  if(p) tickCountdown(d.querySelector('.cd'));
 }
 function completeQuest(id){
   renderQuests();   // a new day may have started since
@@ -813,12 +811,27 @@ function missionCard(m){
   };
   return c;
 }
+// starting points for the form, shown while there are few real missions
+const IDEAS = [
+  ['Valorant','Climb one full rank this month','Same squad, a few evenings a week, and a look back at the losses.'],
+  ['Minecraft','Beat the Ender Dragon from a fresh world','New survival world, shared base, everyone at the final fight.'],
+  ['CS2','Build a five for Premier','Fixed roles, two practice nights, then play the season together.'],
+  ['Destiny 2','Get a first raid clear','New raiders welcome. Learn one encounter at a time.'],
+  ['Rocket League','Find a doubles partner and reach Diamond','Regular games and some free play on rotations.'],
+  ['Apex Legends','Win ten games as a fixed trio','Same three players until it is done.'],
+];
 function renderMissions(){
   const list = missionList();
   if(missionFilter!=='All' && !list.some(m=>m.game===missionFilter)) missionFilter='All';
   filterChips('missionFilters', list, missionFilter, c=>{missionFilter=c;renderMissions();});
   $('missionGrid').innerHTML='';
-  if(!list.length) $('missionGrid').innerHTML = '<div class="empty" style="grid-column:1/-1"><b>No missions yet</b>Post the first one and let the right players find you.</div>';
+  $('ideaSection').hidden = list.length>=3; $('ideaGrid').innerHTML='';
+  IDEAS.forEach(([game,goal,desc])=>{
+    const c=el(`<article class="mission-card tilt" style="--tint:${gameBy(game).tint}"><div class="m-pic"><img src="${photo(gameBy(game).art)}" alt="" loading="lazy"><div class="top"><span>${game}</span></div><div class="m-goal">${goal}</div></div>
+      <div class="m-desc">${desc}</div><div class="foot"><button class="btn sm ghost">Use this idea</button></div></article>`);
+    c.querySelector('.btn').onclick=()=>{ missionGameSel=game; $('mpGoal').value=goal; $('mpDesc').value=desc; openMissionPost(); };
+    $('ideaGrid').appendChild(c);
+  });
   list.filter(m=>missionFilter==='All'||m.game===missionFilter).forEach(m=>$('missionGrid').appendChild(missionCard(m)));
 }
 function addMission(m){
@@ -874,6 +887,9 @@ async function submitMission(){
 let hubSel='';
 $('hubWall').addEventListener('front', e=>{ if(e.detail.name!==hubSel) selectHub(gameBy(e.detail.name)); });
 function renderHubs(){
+  $('playGames').innerHTML='';
+  [...GAMES].sort((a,b)=>S.games.includes(b.n)-S.games.includes(a.n)).forEach(g=>$('playGames').appendChild(gameTile(g, ()=>{ heroGame=g.n; Sfx.whoosh(.45); renderHero(); })));
+  renderHero();
   $('hubGrid').innerHTML='';
   GAMES.forEach(g=>$('hubGrid').appendChild(gameTile(g, ()=>{
     selectHub(g); addXPOnce('hub_'+g.n, XP_EVENTS.hub, `Opened ${g.n}`);
@@ -884,7 +900,7 @@ function pickHub(name){ const g=gameBy(name); selectHub(g); addXPOnce('hub_'+g.n
 function selectHub(g){
   hubSel=g.n; if(document.documentElement.dataset.view==='hubs') glow(); window.Stage?.hubs?.toName(g.n,true);
   document.querySelectorAll('#hubGrid .game-tile').forEach(t=>t.setAttribute('aria-pressed', t.dataset.game===g.n));
-  renderHub(g);
+  $('hubPhoto').src=photo(g.art); renderHub(g);
 }
 function renderHub(g){
   const posts=LFG.filter(p=>p.game===g.n), ms=missionList().filter(m=>m.game===g.n), ts=tourList().filter(t=>t.game===g.n);
@@ -897,7 +913,7 @@ function renderHub(g){
   posts.forEach(p=>rows.appendChild(postRow(p)));
   ts.forEach(t=>rows.appendChild(tourRow(t)));
   ms.forEach(m=>rows.appendChild(missionCard(m)));
-  if(!rows.children.length) rows.innerHTML=`<div class="empty"><b>Nobody is playing ${g.n} here yet</b>Create the first lobby and players can join you.</div>`;
+  if(!rows.children.length) rows.innerHTML=`<p class="muted">Nobody is playing ${g.n} here yet. Create the first lobby and players can join you.</p>`;
 }
 const xpOnce = new Set();
 function addXPOnce(key,n,why){ if(xpOnce.has(key))return; xpOnce.add(key); addXP(n,why); }
@@ -971,11 +987,13 @@ function renderTours(){
   const list = tourList();
   if(!list.length) $('tourList').innerHTML = '<div class="empty"><b>No tournaments scheduled</b>New events show up here when an organiser publishes them.</div>';
   list.forEach(t=>$('tourList').appendChild(tourRow(t)));
+  $('tourPhoto').src=photo(gameBy(list[0]?.game||'Apex Legends').art);   // the next one fills the page
 }
 
 /* ================= PROFILE ================= */
 const barHtml = (label,v,n) => `<div class="bar" style="--v:${v}%"><span>${esc(label)}</span><i></i><em>${n}</em></div>`;
 function renderProfile(){
+  $('gcPhoto').src=photo(gameBy(S.games[1]||S.games[0]).art);
   $('gcName').textContent=S.name; $('sideName').textContent=S.name;
   $('gcHandle').innerHTML=`Level <span id="gcLvl">${S.level}</span>`;
   ['sideAv','gcAv'].forEach(id=>$(id).innerHTML=avInner(S.avatar,S.name));
@@ -1041,7 +1059,11 @@ function renderDeck(){
   $('swipeActions').hidden = !DECK.length; d.classList.toggle('none', !rest.length);
   if(!rest.length){ d.appendChild(el(DECK.length
     ? '<div class="empty"><b>That is everyone for now</b>Go through them again, or check back later.<br><button class="btn" onclick="deckIdx=0;renderDeck()">Start over</button></div>'
-    : '<div class="empty"><b>No other players here yet</b>PLAYRA works best with people you know. Send a friend the link and they show up here once they sign in.<br><button class="btn" onclick="shareSite()">Invite a friend</button></div>')); return; }
+    : `<div class="solo"><div class="swipe-card" style="--tint:${gameBy(S.games[0]).tint}"><img class="swipe-pic" src="${photo(gameBy(S.games[0]).art)}" alt="">
+        <div class="sc-in"><div class="sc-head"><div><b>${esc(S.name)}</b><span>${esc([S.games[0],'Level '+S.level,MOODS[moodIdx]].filter(Boolean).join(', '))}</span></div></div>
+        <div class="sc-tags">${esc([...S.styles,...S.langs].join(', '))}</div></div></div>
+        <div><h3>You are the first one here</h3><p>This is your card. Friends see it when they sign in, and theirs show up here for you to invite.</p>
+        <button class="btn lg" onclick="shareSite()">Invite a friend</button></div></div>`)); return; }
   rest.reverse().forEach((p,i)=>{
     const pos = rest.length-1-i; // 0 = top
     const card=el(`<div class="swipe-card ${pos===1?'behind':pos===2?'behind2':''}" ${pos?'aria-hidden="true"':''} style="--tint:${gameBy(p.game).tint}">
@@ -1395,9 +1417,10 @@ document.addEventListener('pointermove', e=>{
 document.addEventListener('pointerover', e=>{ const t=e.target.closest?.('.tilt')?.style.getPropertyValue('--tint'); if(t) document.documentElement.style.setProperty('--glow',t); });
 document.addEventListener('pointerout', e=>{ const c=e.target.closest?.('.tilt'); if(c && !c.contains(e.relatedTarget)){ c.style.setProperty('--rx','0deg'); c.style.setProperty('--ry','0deg'); } });
 // the 3D arrives after the page; hand it whatever is already on screen
-addEventListener('stage', ()=>{ const S3=window.Stage; if(tlSel) S3.lobby?.show(gameBy(tlSel.game).art); if(document.documentElement.dataset.view==='discover') S3.peek?.($('deck').lastElementChild); if($('ldGame').value) S3.wall?.toName($('ldGame').value,true); S3.hubs?.toName(hubSel||S.games[0],true); S3.landingPass?.print(); S3.pass?.print(); });
+addEventListener('stage', ()=>{ const S3=window.Stage; const pick=document.querySelector('#playGames [aria-pressed=true]'); if(pick) S3.lobby?.show(gameBy(pick.dataset.game).art); if(document.documentElement.dataset.view==='discover') S3.peek?.($('deck').lastElementChild); if($('ldGame').value) S3.wall?.toName($('ldGame').value,true); S3.hubs?.toName(hubSel||S.games[0],true); S3.landingPass?.print(); S3.pass?.print(); });
 
 /* ================= ENTER ================= */
+addEventListener('scroll', ()=>document.documentElement.classList.toggle('scrolled', scrollY>40), {passive:true});
 function takePendingSeat(){ const p=pendingSeat; pendingSeat=null; if(p) joinSquad(p); }
 function enterApp(quiet=false){
   const dive = quiet ? 0 : window.Stage?.dive() || 0;
@@ -1411,7 +1434,8 @@ function enterApp(quiet=false){
 $('enterBtn').onclick=startFromLanding;
 
 /* ================= AUTH / BACKEND ================= */
-$('discordBtn').onclick=()=>{ Backend.track?.('signin_started',{}); Backend.signInWithDiscord(); };
+let straightIn = false;
+$('discordBtn').onclick=()=>{ try{ sessionStorage.setItem('playra_login','1'); }catch(e){} Backend.track?.('signin_started',{}); Backend.signInWithDiscord(); };
 async function doSignOut(){
   try{ localStorage.removeItem(STORAGE_KEY); }catch(e){}
   await Backend.signOut();
@@ -1457,9 +1481,10 @@ async function initApp(){
   loadState();
 
   if(Backend.enabled){
-    // signed in before: go straight to the app instead of flashing the front page
+    // a refresh inside the app, or coming back from Discord, skips the front page
     let known=false; try{ known=Object.keys(localStorage).some(k=>/^sb-.*-auth-token$/.test(k)); }catch(e){}
-    if(known){ $('landing').style.visibility='hidden'; setTimeout(()=>$('landing').style.visibility='', 5000); }
+    try{ straightIn = !!viewInUrl() || !!sessionStorage.getItem('playra_login'); sessionStorage.removeItem('playra_login'); }catch(e){}
+    if(known && straightIn){ $('landing').style.visibility='hidden'; setTimeout(()=>$('landing').style.visibility='', 5000); }
     await Backend.init(); if(!Backend.currentUser()) $('landing').style.visibility='';
     const user = Backend.currentUser();
     if(user){
@@ -1527,7 +1552,7 @@ async function initApp(){
   renderXP(); renderRecs(); renderFriends(); renderQuests(); renderTourMini();
   renderLfgFilters(); renderLfg(); renderMissions(); renderHubs(); renderTours(); renderProfile(); renderDeck(); setupLanding();
   $('moodTxt').textContent=MOODS[moodIdx];
-  if(isSignedIn()) enterApp(true);
+  if(isSignedIn() && straightIn) enterApp(true);
 }
 async function shareSite(){
   const url = location.href.split(/[?#]/)[0];
