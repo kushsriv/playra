@@ -1,0 +1,26 @@
+Photo credits
+
+All photographs are from Unsplash, used under the Unsplash License
+(https://unsplash.com/license). They are stored here so that viewing PLAYRA
+sends no request to a third party. None of them is publisher artwork.
+
+File            Unsplash image id
+hero.webp       1560253023-3ec5d502959f
+how.webp        1558742619-fd82741daa99
+valorant.webp   1534274988757-a28bf1a57c17
+minecraft.webp  1470071459604-3b5ec3a7fe05
+cs2.webp        1547235001-d703406d3f17
+fortnite.webp   1500674425229-f692875b0ab7
+lol.webp        1448375240586-882707db888b
+rocket.webp     1492144534655-ae79c964c9d7
+apex.webp       1509316785289-025f5b846b35
+fifa.webp       1431324155629-1a6deb1dec8d
+destiny.webp    1446776811953-b23d57bd21aa
+av-bolt.webp    1500674425229-f692875b0ab7
+av-wolf.webp    1590420485404-f86d22b8abf8
+av-arcade.webp  1511512578047-dfb367046420
+av-eagle.webp   1611689342806-0863700ce1e4
+av-nebula.webp  1462331940025-496dfbfc7564
+av-lizard.webp  1504450874802-0ba2bcd9b5ae
+av-dart.webp    1579019163248-e7761241d85a
+av-orbit.webp   1454789548928-9efd52dc4031
