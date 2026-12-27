@@ -218,15 +218,26 @@ button.seat:hover,button.seat:focus-visible{background:var(--accent);transform:t
 .nav-btn:hover{color:var(--ink);background:var(--card)}
 .nav-btn.active{color:var(--ink);background:color-mix(in srgb,var(--glow) 26%,var(--card));box-shadow:inset 3px 0 var(--glow);font-weight:500}
 .badge{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
-.kbd{margin-left:auto;width:20px;height:20px;display:grid;place-items:center;border-radius:4px;box-shadow:inset 0 0 0 1px var(--line);font-size:12px;color:var(--muted)}
+.badge.new{min-width:20px;padding:0 6px;border-radius:10px;background:var(--accent);color:var(--on-accent);font-weight:600;line-height:20px;text-align:center}
+[hidden]{display:none!important}
 .spacer{flex:1}
+.subnav{display:flex;gap:24px;padding:0 32px;background:var(--bg);border-bottom:1px solid var(--line)}
+.subnav button{min-height:48px;color:var(--dim);font-weight:500}
+.subnav button:hover{color:var(--ink)}
+.subnav .active{color:var(--ink);box-shadow:inset 0 -2px var(--glow)}
+.sec{margin-block:32px 16px;font-size:26px}
+.people{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
+.people:not(:has(.panel:not([hidden]))){grid-template-columns:minmax(0,1fr)}
+#recGrid .row{grid-template-columns:auto minmax(0,1fr);gap:12px 16px}
+#recGrid .btn-row{grid-column:1/-1}
+.deck.none{height:auto}
+.row-act .cd::before,.lobby-game .cd::before,.seat-pill .cd::before{content:"Starts in "}
 .side-user{display:flex;align-items:center;gap:12px;padding:8px;border-radius:var(--r);transition:background-color .15s}
 .side-user:hover{background:var(--card)}
 .side-user .nm,.side-user .lv{display:block;line-height:1.35}
 .side-user .lv{font-size:13px;color:var(--muted)}
 .main{min-width:0;outline:0;overflow:clip;background:radial-gradient(900px 620px at 88% 40px,color-mix(in srgb,var(--glow) 24%,transparent),transparent),radial-gradient(800px 700px at 0 760px,color-mix(in srgb,var(--glow) 12%,transparent),transparent)}
 .topbar{position:sticky;top:0;z-index:15;display:flex;align-items:center;gap:16px;height:56px;padding:0 32px;background:color-mix(in srgb,var(--glow) 7%,var(--bg));border-bottom:1px solid var(--line)}
-.crumb{font-weight:500}
 .sample-note,.presence{font-size:14px;color:var(--muted)}
 .presence::before{content:"";display:inline-block;width:6px;height:6px;margin:0 8px 2px 0;border-radius:50%;background:var(--ok)}
 .xpwrap{width:200px;margin-left:auto}
@@ -250,21 +261,8 @@ button.seat:hover,button.seat:focus-visible{background:var(--accent);transform:t
 .panel h3{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;font-size:17px;margin-bottom:16px}
 .panel h3 .cnt{white-space:nowrap;font-size:14px;font-weight:400}
 .stack{display:grid;gap:16px;align-content:start}
-.dash-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);gap:16px;margin-top:16px;align-items:start}
 .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-block:16px;align-items:start}
 
-/* ---- timeline: every lobby placed at the minute it starts ---- */
-.timeline{position:relative;height:200px;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 25%);border-right:1px solid var(--line)}
-.tl-post{position:absolute;width:176px;height:56px;padding:8px 12px;border-radius:10px;background:var(--raised);box-shadow:0 8px 24px rgba(0,0,0,.35);transform:translateX(calc(var(--p)*-1%));left:calc(var(--p)*1%);display:flex;align-items:center;justify-content:space-between;gap:8px;transition:background-color .15s}
-.tl-post:hover{background:var(--raised-2)}
-.tl-post[aria-pressed=true]{background:var(--ink);color:var(--deep)}
-.tl-post span{min-width:0}
-.tl-post b{display:block;font-weight:500;font-size:14px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tl-post small{font-size:13px;line-height:18px;color:var(--dim);display:block}
-.tl-post[aria-pressed=true] small{color:#4a4b52}
-/* the dot sits on the exact minute; the card slides along it so it never leaves the axis */
-.tl-post::after{content:"";position:absolute;bottom:-4px;left:calc(var(--p)*1%);width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
-.tl-axis{display:flex;justify-content:space-between;margin:8px 0 20px;font-size:12px;color:var(--muted)}
 
 /* ---- rows ---- */
 .row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:20px;align-items:center;padding:16px;border-radius:12px;background:var(--card);border:1px solid var(--line);transition:background-color .15s,border-color .15s}
@@ -284,7 +282,6 @@ button.seat:hover,button.seat:focus-visible{background:var(--accent);transform:t
 .panel .rows{gap:0}
 .panel .rows .row:first-child{border-top:0;padding-top:0}
 .panel .rows .row:last-child{padding-bottom:0}
-#tlDetail .row{padding-bottom:0}
 .rec{grid-template-columns:auto minmax(0,1fr) auto}
 .rec .score{font-size:14px;color:var(--dim)}
 .rec .score b{color:var(--ink);font-weight:500}
@@ -325,11 +322,11 @@ button.line:hover b{text-decoration:underline;text-underline-offset:4px}
 .swipe-card .peek{inset:0;width:100%;height:100%;z-index:0}
 
 /* ---- tonight: the lobby you are looking at ---- */
-.lobby{position:relative;isolation:isolate;height:min(620px,72vh);min-height:480px;margin:-40px -32px 0;padding:36px 32px 104px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}
+.lobby{position:relative;isolation:isolate;height:min(620px,72vh);min-height:480px;margin:-40px -32px 0;padding:36px 32px 40px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}
 .lobby::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(13,14,16,.82),rgba(13,14,16,.45) 48%,transparent 80%),linear-gradient(rgba(13,14,16,.45),transparent 26%,transparent 48%,var(--bg))}
 .lobby-top{display:flex;align-items:baseline;gap:20px}
 .lobby-top h2{font-size:20px;font-weight:700}
-.lobby-top .btn{margin-left:auto;background:rgba(13,14,16,.6)}
+.lobby-top .btn{margin-left:auto}
 .lobby-game{font-size:18px;font-weight:500}
 .lobby-game .cd{margin-left:12px;color:var(--ink);font-size:18px}
 .lobby-card h3{margin-block:10px 12px;font-size:clamp(34px,4.6vw,72px);line-height:.95;letter-spacing:-.035em;font-stretch:120%;font-weight:700;max-width:14em;text-wrap:balance}
@@ -341,7 +338,6 @@ button.line:hover b{text-decoration:underline;text-underline-offset:4px}
 .lobby-act .seats{gap:8px}
 .lobby-act button.seat{background:rgba(255,74,69,.14);border-width:3px}
 .lobby-act button.seat:hover{background:var(--accent);transform:translateY(-4px)}
-.tl-wrap{position:relative;margin-top:-72px;margin-bottom:8px}
 
 /* ---- squad locked ---- */
 .rush{position:fixed;inset:0;z-index:190;isolation:isolate;display:grid;place-items:center;background:#08090a;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s}
@@ -473,29 +469,30 @@ button.line:hover b{text-decoration:underline;text-underline-offset:4px}
 .toast span{color:#4a4b52;font-size:14px}
 
 @media (max-width:1100px){
-  .dash-grid,{}
+  .people{grid-template-columns:minmax(0,1fr)}
+  .people .stack{display:contents}
+  #friendPanel{order:-1}   /* an invite waiting for an answer comes before new faces */
   .how-grid{gap:40px}
   .how-grid img{aspect-ratio:3/2}
   .sample-note{display:none}
 }
-@media (max-width:1240px){ /* cards would collide on a narrow axis: read as a list instead */
-  .timeline{height:auto;background:none;border:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;margin-bottom:20px}
-  .tl-post{position:static;transform:none;width:auto}
-  .tl-post::after{display:none}
+@media (max-width:1240px){
   #hubGrid{grid-template-columns:repeat(9,120px);overflow-x:auto;padding:4px}
-  .tl-axis{display:none}
 }
 @media (max-width:760px){
   #app.on{grid-template-columns:minmax(0,1fr)}
   .side{position:fixed;inset:auto 0 0;height:auto;z-index:30;flex-direction:row;gap:0;padding:4px 4px max(4px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
-  .side .logo,.spacer,.side-user,.nav-btn .badge,.kbd{display:none}
+  .side .logo,.spacer,.side-user,#lfgBadge{display:none}
+  .nav-btn{position:relative}
+  .badge.new{position:absolute;top:4px;left:calc(50% + 8px)}
   .nav-btn{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:4px;min-height:48px;padding:0}
   .nav-btn.active{box-shadow:inset 0 3px var(--glow)}
-  .nav-btn .txt{font-size:12px;line-height:12px;font-stretch:66%;white-space:nowrap}
+  .nav-btn .txt{font-size:12px;line-height:12px;white-space:nowrap}
   .topbar{padding:0 16px;gap:12px}
-  .crumb,#topSignOutBtn{display:none}
+  .presence{display:none!important}
   .xpwrap{margin-left:0;flex:1}
   .view{padding:24px 16px 112px}
+  .subnav{padding:0 16px}
   .view-head h2{font-size:30px}
   .panel{padding:16px}
   .grid-2,.tools{grid-template-columns:1fr}
@@ -544,7 +541,6 @@ button.line:hover b{text-decoration:underline;text-underline-offset:4px}
   .lobby-top{flex-wrap:wrap;gap:4px 12px}
   .lobby-top p{order:3;width:100%}
   .lobby-act{flex-wrap:wrap;gap:20px}
-  .tl-wrap{margin-top:16px}
   .gamer-card{grid-template-columns:1fr;gap:0}
   .gamer-card .pass-stage{height:460px;margin-top:0}
   .seat-pill{bottom:calc(76px + env(safe-area-inset-bottom))}

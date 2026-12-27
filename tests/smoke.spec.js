@@ -46,7 +46,6 @@ test('a seat picked on the landing page is held through onboarding', async ({ pa
 
 test('leaving a sample room gives the seat back', async ({ page }) => {
   await enterApp(page);
-  await page.click('button.nav-btn[data-view="lfg"]');
   const seats = () => page.evaluate(() => LFG.find(p => p.game === 'Valorant').filled);
   const before = await seats();
   await page.locator('#lfgList .row', { hasText: 'Valorant' }).locator('button.seat').first().click();
@@ -57,7 +56,6 @@ test('leaving a sample room gives the seat back', async ({ page }) => {
 
 test('one squad at a time: closing the room keeps the seat, only leaving frees you', async ({ page }) => {
   await enterApp(page);
-  await page.click('button.nav-btn[data-view="lfg"]');
   const row = game => page.locator('#lfgList .row', { hasText: game });
   const filled = game => page.evaluate(g => LFG.find(p => p.game === g).filled, game);
   const other = await filled('Minecraft');
@@ -94,7 +92,6 @@ test('blocked players leave every list, and an invite pays once', async ({ page 
 
 test('board search filters, and undo brings a skipped duo back', async ({ page }) => {
   await enterApp(page);
-  await page.click('button.nav-btn[data-view="lfg"]');
   await page.fill('#lfgSearch', 'dragon');
   await expect(page.locator('#lfgList .row')).toHaveCount(1);
   await page.click('button.nav-btn[data-view="discover"]');
@@ -121,13 +118,14 @@ test('age gate blocks onboarding until answered', async ({ page }) => {
   await expect(page.locator('#obStep2')).toBeVisible();   // advanced
 });
 
-test('all seven views open without errors', async ({ page }) => {
+test('every view opens without errors', async ({ page }) => {
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/TUNNEL|404|ERR_CONNECTION/.test(m.text())) errors.push(m.text()); });
   await enterApp(page);
-  for (const v of ['dash', 'lfg', 'missions', 'discover', 'hubs', 'tours', 'profile']) {
-    await page.click(`button.nav-btn[data-view="${v}"]`);
+  for (const v of ['dash', 'missions', 'hubs', 'discover', 'tours', 'profile']) {
+    if (v === 'missions') await page.click('button.nav-btn[data-view="dash"]');
+    await page.click(`[data-view="${v}"]:is(.subnav button, .nav-btn):visible >> nth=-1`);
     await page.waitForTimeout(350);
     await expect(page.locator(`#view-${v}`)).toHaveClass(/on/);
   }
@@ -149,7 +147,7 @@ test('no art or fonts are hotlinked', async ({ page }) => {
     if (/steamstatic|ddragon|valorant-api|unsplash|googleapis|gstatic/.test(u)) external.push(u);
   });
   await enterApp(page);
-  await page.click('button.nav-btn[data-view="hubs"]');
+  await page.click('.subnav [data-view="hubs"]');
   await page.waitForTimeout(900);
   expect(external).toEqual([]);
 });
@@ -161,16 +159,13 @@ test('accessibility landmarks and labels are present', async ({ page }) => {
   await expect(page.locator('[role="main"]')).toHaveCount(1);
   await expect(page.locator('#toasts[aria-live]')).toHaveCount(1);
   // active nav must expose aria-current, not just a CSS class
-  await page.click('button.nav-btn[data-view="lfg"]');
   await page.waitForTimeout(300);
-  // scope to the nav button: go() also stamps data-view on <html>, so an
-  // unscoped selector matches two elements
-  await expect(page.locator('button.nav-btn[data-view="lfg"]')).toHaveAttribute('aria-current', 'page');
+  await page.click('button.nav-btn[data-view="tours"]');
+  await expect(page.locator('button.nav-btn[data-view="tours"]')).toHaveAttribute('aria-current', 'page');
 });
 
 test('modal traps focus and restores it on close', async ({ page }) => {
   await enterApp(page);
-  await page.click('button.nav-btn[data-view="lfg"]');
   await page.waitForTimeout(400);
   await page.evaluate(() => openPost());
   await page.waitForTimeout(400);
@@ -233,7 +228,7 @@ test('every game has a credited photo, a distance map and its own colour', async
   expect(new Set(games.map(g => g.tint)).size).toBe(games.length);
   // the gamer card prints the player's picture large, so each one needs its big version
   for (const [f] of await page.evaluate(() => Object.values(AVATARS))) for (const k of ['av', 'pass']) expect((await request.get(`/assets/photos/${k}-${f}.webp`)).ok()).toBe(true);
-  await page.evaluate(() => { S.onboarded = true; enterApp(); go('lfg'); });
+  await page.evaluate(() => { S.onboarded = true; enterApp(); go('dash'); });
   await page.locator('#lfgList .row').first().hover();
   const { game, glow } = await page.evaluate(() => ({ game: document.querySelector('#lfgList .row').style.getPropertyValue('--tint'), glow: document.documentElement.style.getPropertyValue('--glow') }));
   expect(glow).toBe(game);
@@ -249,7 +244,7 @@ test('the 3D stage draws the hero, the wall and the card under the pointer', asy
   await expect(page.locator('.hero-photo')).toHaveClass(/live/, { timeout: 25000 });
   await page.locator('#ldWall').scrollIntoViewIfNeeded();
   await expect(page.locator('#ldWall')).toHaveClass(/live/, { timeout: 25000 });
-  await page.evaluate(() => { S.onboarded = true; enterApp(); go('lfg'); });
+  await page.evaluate(() => { S.onboarded = true; enterApp(); go('dash'); });
   await page.locator('#lfgList .row').first().hover();
   await expect(page.locator('#lfgList .row').first()).toHaveClass(/live/, { timeout: 25000 });
   expect(errors).toEqual([]);
@@ -276,7 +271,9 @@ test('a live squad room shows what the database says, and nothing personal is se
   await page.goto('/index.html');
   await page.waitForFunction(() => LFG.some(p => p.id === 'p1'));
   // another device already took a seat in p1: the database refuses p2 and we land in p1
-  await page.evaluate(() => { enterApp(); window.seated = true;
+  await expect(page.locator('#landing')).toBeHidden();   // signed in, so no front page
+  expect(await page.evaluate(() => LFG.length + missionList().length + tourList().length + DECK.length)).toBe(1);   // and nothing made up
+  await page.evaluate(() => { window.seated = true;
     joinSquad({ id: 'p2', game: 'Valorant', title: 'Second lobby', tags: [], slots: 5, filled: 1, expiresAt: Date.now() + 9e5 }); });
   await expect(page.locator('#roomTitle')).toHaveText('Live lobby');
   // the host closes it: the room goes away and the seat is free
@@ -301,7 +298,7 @@ test('a live squad room shows what the database says, and nothing personal is se
   await expect(squad.first()).toContainText('@zed_real');
   await page.locator('#blockList .btn').evaluate(b => b.click());
   await expect.poll(() => page.evaluate(() => JSON.stringify(calls))).toContain('["blocks","delete"]');
-  await expect(page.locator('#recGrid')).toContainText('No players to suggest yet');   // never sample people for a real account
+  await expect(page.locator('#recPanel')).toBeHidden();   // never sample people for a real account
   const calls = await page.evaluate(() => JSON.stringify(calls));
   expect(calls).toContain('set_ready');
   expect(calls).not.toContain('ann_real');   // the browser never sends a handle for the database to believe
@@ -345,7 +342,36 @@ test('an account from before the age question is asked it again, with its card k
   await expect(page.locator('#onboardOv')).toHaveClass(/on/);
   await page.keyboard.press('Escape');
   await expect(page.locator('#onboardOv')).toHaveClass(/on/);
+  await page.locator('#agePick .chip').nth(1).click();
+  await page.click('#obNext');                                   // one question, one press
+  await expect(page.locator('#onboardOv')).not.toHaveClass(/on/);
   expect(await page.evaluate(() => S.name + S.games)).toBe('OldCS2');
   await page.evaluate(() => { applyProfileRow({ name: 'Old', onboarded: true, age_bracket: '18_plus' }); });
   expect(await page.evaluate(() => S.onboarded)).toBe(true);
+});
+
+test('Back moves inside the app, and a refresh keeps the page you were on', async ({ page }) => {
+  await enterApp(page);
+  await page.click('button.nav-btn[data-view="discover"]');
+  await page.click('button.nav-btn[data-view="tours"]');
+  await page.goBack();
+  await expect(page.locator('#view-discover')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('#view-dash')).toBeVisible();
+  await page.goForward();
+  await page.reload();
+  await page.click('#enterBtn');
+  await expect(page.locator('#view-discover')).toBeVisible();
+});
+
+test('no page is wider than a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await enterApp(page);
+  for (const v of ['dash', 'missions', 'hubs', 'discover', 'tours', 'profile']) {
+    await page.evaluate(v => go(v), v);
+    await page.waitForTimeout(700);
+    const out = await page.evaluate(() => [...document.querySelectorAll('.view.on .btn, .view.on h2, .topbar > *')]
+      .filter(e => e.offsetParent && (e.getBoundingClientRect().right > innerWidth + 1 || e.getBoundingClientRect().left < -1) && !e.closest('.swipe-card, .filter-bar')).map(e => e.outerHTML.slice(0, 80)));
+    expect(out, v).toEqual([]);
+  }
 });

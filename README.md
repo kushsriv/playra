@@ -9,12 +9,10 @@ Players post what they want to get done tonight. Others find the squads chasing 
 ## What is in it
 
 - **Landing** with a working search: pick a goal and a game, see matching squads, click a seat to take it
-- **Tonight**: every lobby in the next hour placed at the minute it starts, player matches, daily goals
-- **Open seats**: live board with search, sorting, game filters and countdowns
-- **Missions**: longer goals that stay up for days
-- **Find a duo**: drag, buttons or arrow keys, with undo
-- **Games**: open seats, missions and tournaments for one game
-- **Tournaments**, **Gamer card**, squad rooms with ready checks, XP and achievements
+- **Play**: lobbies with search, sorting, filters and countdowns, plus daily goals. Missions and Games sit beside it
+- **Players**: invite people by card or list, answer invites, see your squad
+- **Tournaments**
+- **You**: gamer card, achievements, blocked players, your data
 
 ## Design
 

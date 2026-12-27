@@ -41,7 +41,7 @@
 
   <section class="land-board" aria-labelledby="ldBoardTitle">
     <div class="land-head">
-      <h2 id="ldBoardTitle">Open seats for you</h2>
+      <h2 id="ldBoardTitle">Open lobbies</h2>
       <p id="ldNote" aria-live="polite"></p>
     </div>
     <div id="ldResults" class="rows cards"></div>
@@ -88,25 +88,16 @@
   <aside class="side" role="navigation" aria-label="Primary">
     <div class="logo"><svg class="mark" viewBox="0 0 34 14" aria-hidden="true"><path d="M0 14V4a4 4 0 014-4h2a4 4 0 014 4v10zM12 14V4a4 4 0 014-4h2a4 4 0 014 4v10z"/><path class="open" d="M24.75 13.25V4A3.25 3.25 0 0128 .75h2A3.25 3.25 0 0133.25 4v9.25z"/></svg>PLAYRA</div>
     <button class="nav-btn active" data-view="dash" aria-current="page">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg><span class="txt">Tonight</span>
-    </button>
-    <button class="nav-btn" data-view="lfg">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13V6a3 3 0 013-3h4a3 3 0 013 3v7M5 11v5a2 2 0 002 2h10a2 2 0 002-2v-5M8 18v3M16 18v3"/></svg><span class="txt">Open seats</span><span class="badge" id="lfgBadge">6</span>
-    </button>
-    <button class="nav-btn" data-view="missions">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h12l-2.5 4L17 12H5"/></svg><span class="txt">Missions</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h4M8 7v4M15 8h.01M18 10h.01"/><path d="M17.3 5H6.7a4.7 4.7 0 00-4.6 5.6l.8 5A3.7 3.7 0 006.5 19c1 0 2-.4 2.6-1.2l.9-1a2.6 2.6 0 014 0l.9 1c.7.8 1.6 1.2 2.6 1.2a3.7 3.7 0 003.6-3.4l.8-5A4.7 4.7 0 0017.3 5z"/></svg><span class="txt">Play</span><span class="badge" id="lfgBadge" hidden></span>
     </button>
     <button class="nav-btn" data-view="discover">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11l2 2 4-4"/><circle cx="9" cy="8" r="4"/><path d="M2 21c0-3.5 3.1-5.5 7-5.5s7 2 7 5.5"/></svg><span class="txt">Find a duo</span>
-    </button>
-    <button class="nav-btn" data-view="hubs">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h4M8 7v4M15 8h.01M18 10h.01"/><path d="M17.3 5H6.7a4.7 4.7 0 00-4.6 5.6l.8 5A3.7 3.7 0 006.5 19c1 0 2-.4 2.6-1.2l.9-1a2.6 2.6 0 014 0l.9 1c.7.8 1.6 1.2 2.6 1.2a3.7 3.7 0 003.6-3.4l.8-5A4.7 4.7 0 0017.3 5z"/></svg><span class="txt">Games</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11l2 2 4-4"/><circle cx="9" cy="8" r="4"/><path d="M2 21c0-3.5 3.1-5.5 7-5.5s7 2 7 5.5"/></svg><span class="txt">Players</span><span class="badge new" id="askBadge" hidden></span>
     </button>
     <button class="nav-btn" data-view="tours">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 01-10 0z"/><path d="M7 6H4a1 1 0 00-1 1c0 2.2 1.8 4 4 4M17 6h3a1 1 0 011 1c0 2.2-1.8 4-4 4"/></svg><span class="txt">Tournaments</span>
     </button>
     <button class="nav-btn" data-view="profile">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg><span class="txt">Gamer card</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg><span class="txt">You</span>
     </button>
     <div class="spacer"></div>
     <button class="side-user" onclick="go('profile')" aria-label="Open your gamer card">
@@ -117,67 +108,50 @@
 
   <div class="main" id="mainContent" role="main" tabindex="-1">
     <div class="topbar" role="banner">
-      <div class="crumb" id="crumbName">Tonight</div>
       <span class="sample-note" id="sampleNote">Sample players and posts</span>
       <span class="presence" id="presenceBadge" style="display:none"><span id="presenceCount">1</span> online now</span>
       <div class="xpwrap">
         <div class="lbl"><span>Level <span id="lvlNum">1</span></span><span><span id="xpNow">0</span> / <span id="xpNeed">100</span> XP</span></div>
         <div class="xpbar"><i id="xpFill"></i></div>
       </div>
-      <button class="btn ghost sm" id="moodBtn" aria-label="Change your status"><span id="moodTxt">Grinding</span></button>
+      <button class="btn ghost sm" id="moodBtn" title="Click to change what other players see"><span class="mood-k">Status: </span><span id="moodTxt">Grinding</span></button>
       <button class="icon-btn" id="soundBtn" title="Sound on" aria-label="Sound effects" aria-pressed="true">
         <svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path class="waves" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/><path class="cross" d="M16 9l6 6M22 9l-6 6"/></svg>
       </button>
-      <button class="btn ghost sm" id="topSignOutBtn" style="display:none">Sign out</button>
     </div>
 
-    <!-- ============ TONIGHT ============ -->
+    <nav class="subnav" aria-label="Play">
+      <button data-view="dash">Lobbies</button><button data-view="missions">Missions</button><button data-view="hubs">Games</button>
+    </nav>
+
+    <!-- ============ PLAY ============ -->
     <section class="view on" id="view-dash">
       <div class="lobby" id="lobby">
         <div class="lobby-photo" id="lobbyPhoto"><img id="lobbyImg" alt=""></div>
-        <div class="lobby-top"><h2>Tonight</h2><p id="tonightSub"></p><button class="btn ghost" onclick="openPost()">Post your goal</button></div>
+        <div class="lobby-top"><h2>Play</h2><p id="tonightSub"></p><button class="btn" id="heroPost" onclick="openPost()">Create a lobby</button></div>
         <div class="lobby-main" id="tlDetail"></div>
       </div>
-      <div class="tl-wrap">
-        <div class="timeline" id="timeline"></div>
-        <div class="tl-axis" aria-hidden="true"><span>Now</span><span>15 min</span><span>30 min</span><span>45 min</span><span>1 hr</span></div>
+      <div id="lfgSection">
+        <h2 class="sec">All lobbies</h2>
+        <div class="tools">
+          <input class="f-input search" id="lfgSearch" type="search" placeholder="Search lobbies, games, roles" aria-label="Search lobbies">
+          <select class="f-input" id="lfgSort" aria-label="Sort lobbies">
+            <option value="soon">Starting soonest</option><option value="full">Nearly full</option><option value="open">Most seats open</option>
+          </select>
+        </div>
+        <div class="filter-bar" id="lfgFilters"></div>
+        <div id="lfgList" class="rows cards"></div>
       </div>
-      <div class="dash-grid">
+      <div class="grid-2">
         <div class="panel">
-          <h3>Players who fit you</h3>
-          <div class="rows" id="recGrid"></div>
+          <h3>Today's goals <span class="cnt" id="questCnt"></span></h3>
+          <div id="questRow"></div>
         </div>
-        <div class="stack">
-          <div class="panel">
-            <h3>Today's goals <span class="cnt" id="questCnt"></span></h3>
-            <div id="questRow"></div>
-          </div>
-          <div class="panel" id="friendPanel">
-            <h3>Your squad</h3>
-            <div id="friendList"></div>
-          </div>
-          <div class="panel">
-            <h3>Next tournaments <button class="link" onclick="go('tours')">See all</button></h3>
-            <div id="tourMini"></div>
-          </div>
+        <div class="panel">
+          <h3>Next tournaments <button class="link" onclick="go('tours')">See all</button></h3>
+          <div id="tourMini"></div>
         </div>
       </div>
-    </section>
-
-    <!-- ============ LFG ============ -->
-    <section class="view" id="view-lfg">
-      <div class="view-head">
-        <div><h2>Open seats</h2><p>Click an open seat to take it. Posts disappear when the lobby starts.</p></div>
-        <button class="btn" onclick="openPost()">Post your goal</button>
-      </div>
-      <div class="tools">
-        <input class="f-input search" id="lfgSearch" type="search" placeholder="Search goals, games, roles" aria-label="Search open seats">
-        <select class="f-input" id="lfgSort" aria-label="Sort open seats">
-          <option value="soon">Starting soonest</option><option value="full">Nearly full</option><option value="open">Most seats open</option>
-        </select>
-      </div>
-      <div class="filter-bar" id="lfgFilters"></div>
-      <div id="lfgList" class="rows cards"></div>
     </section>
 
     <!-- ============ MISSIONS ============ -->
@@ -193,14 +167,26 @@
     <!-- ============ DISCOVER ============ -->
     <section class="view" id="view-discover">
       <div class="view-head">
-        <div><h2>Find a duo</h2><p>Drag the card or use the buttons<span class="discover-hint">. Left and right arrow keys work too</span>.</p></div>
+        <div><h2>Players</h2><p>Invite someone you like the look of. If they say yes, you swap Discord handles.</p></div>
       </div>
-      <div class="swipe-stage">
-        <div class="deck" id="deck"></div>
-        <div class="swipe-actions">
-          <button class="btn ghost lg" id="btnSkip">Skip</button>
-          <button class="btn ghost lg" id="btnUndo" disabled>Undo</button>
-          <button class="btn lg" id="btnInvite">Invite</button>
+      <div class="people">
+        <div class="swipe-stage">
+          <div class="deck" id="deck"></div>
+          <div class="swipe-actions" id="swipeActions">
+            <button class="btn ghost lg" id="btnSkip">Skip</button>
+            <button class="btn ghost lg" id="btnUndo" disabled>Undo</button>
+            <button class="btn lg" id="btnInvite">Invite</button>
+          </div>
+        </div>
+        <div class="stack">
+          <div class="panel" id="friendPanel">
+            <h3>Your squad</h3>
+            <div id="friendList"></div>
+          </div>
+          <div class="panel" id="recPanel">
+            <h3>Players who fit you</h3>
+            <div class="rows" id="recGrid"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -208,7 +194,7 @@
     <!-- ============ HUBS ============ -->
     <section class="view" id="view-hubs">
       <div class="view-head">
-        <div><h2>Games</h2><p>Pick a game to see its open seats, missions and tournaments together.</p></div>
+        <div><h2>Games</h2><p>Pick a game to see its lobbies, missions and tournaments.</p></div>
       </div>
       <div class="wall in-app" id="hubWall" role="group" aria-label="Games, use the arrow keys to turn the wall"></div>
       <div class="game-grid" id="hubGrid"></div>
@@ -227,7 +213,7 @@
     <!-- ============ PROFILE ============ -->
     <section class="view" id="view-profile">
       <div class="view-head">
-        <div><h2>Gamer card</h2><p>What other players see before they give you a seat.</p></div>
+        <div><h2>You</h2><p>This is what other players see.</p></div>
         <div class="btn-row">
           <button class="btn ghost" onclick="onboardOpen(true)">Edit card</button>
           <button class="btn ghost" id="metricsBtn" style="display:none" onclick="openMetrics()">Metrics</button>
@@ -271,7 +257,7 @@
 <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="onboardOvT" id="onboardOv">
   <div class="panel modal">
     <h2 id="onboardOvT">Make your gamer card</h2>
-    <p class="m-sub">This is what other players see before they give you a seat.</p>
+    <p class="m-sub">This is what other players see.</p>
     <div class="steps"><i class="on" id="st1"></i><i id="st2"></i><i id="st3"></i></div>
 
     <div id="obStep1">
@@ -308,17 +294,17 @@
   </div>
 </div>
 
-<button class="seat-pill" id="seatPill" hidden><svg class="mark" viewBox="24 0 10 14" aria-hidden="true"><path d="M24 14V4a4 4 0 014-4h2a4 4 0 014 4v10z"/></svg><span>Your seat: <b></b></span><span class="cd"></span></button>
+<button class="seat-pill" id="seatPill" hidden><svg class="mark" viewBox="24 0 10 14" aria-hidden="true"><path d="M24 14V4a4 4 0 014-4h2a4 4 0 014 4v10z"/></svg><span>Your lobby: <b></b></span><span class="cd"></span></button>
 
 <!-- ============ SQUAD ROOM MODAL ============ -->
 <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="roomTitle" id="roomOv">
   <div class="panel modal">
-    <h2 id="roomTitle">Squad room</h2>
+    <h2 id="roomTitle">Lobby</h2>
     <p class="m-sub" id="roomSub">Everyone presses ready, then you head to the lobby.</p>
     <div class="room-members" id="roomMembers"></div>
     <p class="room-cd">Lobby starts in <b id="roomCd">05:00</b></p>
     <div class="modal-foot">
-      <button class="btn ghost" id="leaveBtn">Leave squad</button>
+      <button class="btn ghost" id="leaveBtn">Leave lobby</button>
       <button class="btn" id="readyBtn">I'm ready</button>
     </div>
   </div>
@@ -333,21 +319,21 @@
 <!-- ============ POST MODAL ============ -->
 <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="postOvT" id="postOv">
   <div class="panel modal">
-    <h2 id="postOvT">Post your goal</h2>
+    <h2 id="postOvT">Create a lobby</h2>
     <p class="m-sub">Say what you want to get done and who you still need.</p>
-    <label class="f-label">Objective</label>
+    <label class="f-label" for="postGoal">What do you want to do?</label>
     <input class="f-input" id="postGoal" maxlength="90" placeholder="e.g. Push Immortal, need a smokes main with a mic">
     <label class="f-label">Game</label>
     <div class="chip-cloud" id="postGame"></div>
-    <label class="f-label">Lobby starts within</label>
+    <label class="f-label">Starts in</label>
     <div class="chip-cloud" id="postExp"></div>
-    <label class="f-label">Squad size, you included</label>
+    <label class="f-label">Players, you included</label>
     <div class="chip-cloud" id="postSize"></div>
     <label class="f-label">Voice</label>
     <div class="chip-cloud" id="postMic"></div>
     <div class="modal-foot">
       <button class="btn ghost" onclick="closeOv('postOv')">Cancel</button>
-      <button class="btn" id="postSend">Post it</button>
+      <button class="btn" id="postSend">Create lobby</button>
     </div>
   </div>
 </div>
