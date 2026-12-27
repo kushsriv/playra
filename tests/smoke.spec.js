@@ -150,3 +150,68 @@ test('legal pages exist and are reachable', async ({ page }) => {
   await page.goto('/privacy.html');
   await expect(page.locator('h1')).toContainText('Privacy');
 });
+
+test('taking the open seat finishes the headline and enters the app', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#heroSeats .big-seat.open').click();
+  await expect(page.locator('#ldTitle')).toContainText('ready to go');
+  await expect(page.locator('#app')).toHaveClass(/\bon\b/);
+  await expect(page.locator('#landing')).toBeHidden();
+});
+
+test('reduced motion keeps plain photos and the game grid', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.waitForLoadState('load');
+  await expect(page.locator('html')).not.toHaveClass(/has-stage/);
+  await expect(page.locator('#ldGames')).toBeVisible();
+  await expect(page.locator('#ldWall')).toBeHidden();
+  await expect(page.locator('.stage-canvas')).toHaveCount(0);
+});
+
+test('sound choice is shared by both buttons and remembered', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#landSound').click();
+  await expect(page.locator('#landSound')).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  await expect(page.locator('#landSound')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#soundBtn')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('a name claimed on the pass carries into onboarding', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#ldName').fill('Ace');
+  await page.locator('#ldClaim').click();
+  await expect(page.locator('#obName')).toHaveValue('Ace');
+});
+
+test('every game has a credited photo, a distance map and its own colour', async ({ page, request }) => {
+  await page.goto('/');
+  const games = await page.evaluate(() => GAMES.map(g => ({ n: g.n, art: g.art, tint: g.tint })));
+  const credits = await (await request.get('/assets/photos/CREDITS.txt')).text();
+  for (const g of games) {
+    expect(credits).toContain(`${g.art}.webp`);
+    for (const f of [g.art, `${g.art}-depth`]) expect((await request.get(`/assets/photos/${f}.webp`)).ok()).toBe(true);
+  }
+  expect(new Set(games.map(g => g.tint)).size).toBe(games.length);
+  await page.evaluate(() => { S.onboarded = true; enterApp(); go('lfg'); });
+  await page.locator('#lfgList .row').first().hover();
+  const { game, glow } = await page.evaluate(() => ({ game: document.querySelector('#lfgList .row').style.getPropertyValue('--tint'), glow: document.documentElement.style.getPropertyValue('--glow') }));
+  expect(glow).toBe(game);
+});
+
+test('the 3D stage draws the hero, the wall and the card under the pointer', async ({ page }) => {
+  test.setTimeout(90000);   // CI has no graphics card, so this runs in software
+  await page.setViewportSize({ width: 480, height: 400 });
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto('/?3d');
+  await expect(page.locator('html')).toHaveClass(/has-stage/);
+  await expect(page.locator('.hero-photo')).toHaveClass(/live/, { timeout: 25000 });
+  await page.locator('#ldWall').scrollIntoViewIfNeeded();
+  await expect(page.locator('#ldWall')).toHaveClass(/live/, { timeout: 25000 });
+  await page.evaluate(() => { S.onboarded = true; enterApp(); go('lfg'); });
+  await page.locator('#lfgList .row').first().hover();
+  await expect(page.locator('#lfgList .row').first()).toHaveClass(/live/, { timeout: 25000 });
+  expect(errors).toEqual([]);
+});

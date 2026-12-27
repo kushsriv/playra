@@ -1,24 +1,58 @@
-/* ================= SOUND ENGINE (synthesized, tiny, tasteful) ================= */
-const Sfx = (() => {
-  let ctx = null, on = true;
-  const ensure = () => { if(!ctx) ctx = new (window.AudioContext||window.webkitAudioContext)(); if(ctx.state==='suspended') ctx.resume(); };
-  const env = (g,t,a=.005,d=.12,v=.06)=>{g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+d);};
-  const tone = (f,type='sine',d=.12,v=.06,slide=0)=>{ if(!on) return; ensure(); const t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();
-    o.type=type;o.frequency.setValueAtTime(f,t); if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(40,f+slide),t+d);
-    env(g,t,.005,d,v);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+d+.05); };
-  return {
-    toggle(){ on=!on; return on; },
+/* ================= SOUND =================
+   Built from filtered noise and short thumps rather than beeps, played into a
+   small synthetic room, so it reads as objects moving and not as a menu. */
+const Sfx = window.Sfx = (() => {
+  let ctx=null, out, room, noise, on=true, ticked=0;
+  try{ on = localStorage.getItem('playra_sound')!=='off'; }catch(e){}
+  function boot(){
+    if(ctx) return true;
+    if(!navigator.userActivation?.hasBeenActive && navigator.userActivation) return false;  // browsers stay silent until the first press
+    const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return false;
+    ctx=new AC(); out=ctx.createDynamicsCompressor();
+    // everything goes through one soft ceiling: no hiss above it, no harsh edge on laptop speakers
+    const soft=ctx.createBiquadFilter(), level=ctx.createGain(); soft.type='lowpass'; soft.frequency.value=5200; soft.Q.value=.4; level.gain.value=.8; out.connect(soft).connect(level).connect(ctx.destination);
+    noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate); const d=noise.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+    const ir=ctx.createBuffer(2,ctx.sampleRate*1.4,ctx.sampleRate);
+    for(let c=0;c<2;c++){ const r=ir.getChannelData(c); for(let i=0;i<r.length;i++) r[i]=(Math.random()*2-1)*Math.pow(1-i/r.length,3.2); }
+    const conv=ctx.createConvolver(); conv.buffer=ir; room=ctx.createGain(); room.gain.value=.22; room.connect(conv).connect(out);
+    return true;
+  }
+  const ok=()=>{ if(!on||!boot()) return false; if(ctx.state==='suspended') ctx.resume(); return true; };
+  function voice(v,t,a,d,wet=1){ const g=ctx.createGain(); g.gain.setValueAtTime(0.0001,t); g.gain.linearRampToValueAtTime(v,t+a); g.gain.exponentialRampToValueAtTime(.0001,t+a+d); g.connect(out); if(wet) g.connect(room); return g; }
+  function hiss(v,d,{f=2000,to=f,q=1,type='bandpass',at=0,a=.002,wet=1}={}){ const t=ctx.currentTime+at,s=ctx.createBufferSource(),b=ctx.createBiquadFilter();
+    s.buffer=noise; b.type=type; b.Q.value=q; b.frequency.setValueAtTime(f,t); b.frequency.exponentialRampToValueAtTime(to,t+a+d);
+    s.connect(b).connect(voice(v,t,a,d,wet)); s.start(t,Math.random()); s.stop(t+a+d+.05); }
+  function thump(v,d,f,to,at=0,type='sine',a=.002){ const t=ctx.currentTime+at,o=ctx.createOscillator(); o.type=type; o.frequency.setValueAtTime(f,t); o.frequency.exponentialRampToValueAtTime(to,t+d*.7); o.connect(voice(v,t,a,d)); o.start(t); o.stop(t+a+d+.05); }
+  const chord=(fs,v,d,at=0)=>fs.forEach((f,i)=>{ thump(v,d,f,f,at+i*.012,'triangle',.03); thump(v*.4,d*.8,f*2.003,f*2.003,at,'sine',.05); });
+  const NOTES=[262,294,330,392,440,523,587,659,784];
+  const wrap=f=>(...a)=>{ if(ok()) f(...a); };
+  const api={
     get on(){ return on; },
-    open(){ tone(300,'sine',.16,.04,500); },
-    ping(){ tone(1650,'sine',.14,.05); setTimeout(()=>tone(2100,'sine',.16,.04),90); },
-    xp(){ tone(660,'triangle',.1,.05); setTimeout(()=>tone(880,'triangle',.12,.05),80); },
-    lvl(){ [523,659,784,1046].forEach((f,i)=>setTimeout(()=>tone(f,'triangle',.22,.06),i*110)); },
-    ready(){ tone(880,'square',.08,.04); setTimeout(()=>tone(1320,'square',.12,.04),90); },
-    launch(){ [392,523,659,784,1046,1318].forEach((f,i)=>setTimeout(()=>tone(f,'sawtooth',.18,.035),i*80)); },
-    skip(){ tone(300,'sawtooth',.1,.03,-140); },
-    invite(){ tone(740,'sine',.1,.05); setTimeout(()=>tone(1180,'sine',.14,.05),90); }
+    toggle(){ on=!on; try{ localStorage.setItem('playra_sound',on?'on':'off'); }catch(e){} if(on) api.tap(); return on; },
+    tick:wrap(()=>{ if(ctx.currentTime-ticked<.07) return; ticked=ctx.currentTime; thump(.012,.03,880,700); }),
+    tap:wrap(()=>{ thump(.13,.07,220,95); hiss(.03,.02,{f:2200,q:1.2}); }),
+    // each game on the wall has its own note, so a spin plays a run
+    detent:wrap((i=0)=>{ thump(.08,.05,280,140); thump(.045,.4,NOTES[i%9],NOTES[i%9],0,'triangle',.004); }),
+    seat:wrap(()=>{ thump(.34,.16,150,48); thump(.05,.5,392,392,.05,'triangle',.004); thump(.045,.7,587,587,.12,'triangle',.004); hiss(.16,.05,{f:900,to:300,q:.8}); hiss(.07,.03,{f:3600,q:3,at:.07}); }),
+    whoosh:wrap((k=1)=>hiss(.16*k,.34,{f:260,to:1500,q:.9,a:.12})),
+    step:wrap(()=>{ thump(.18,.12,95,45); hiss(.05,.07,{f:500,to:200}); }),
+    dive:wrap(()=>{ hiss(.3,.9,{f:140,to:2600,q:.7,a:.45}); thump(.3,1.1,46,92,0,'sine',.4); }),
+    open:wrap(()=>hiss(.07,.13,{f:500,to:1400,a:.04})),
+    ping:wrap(()=>{ thump(.07,.5,784,784,0,'sine',.004); thump(.05,.6,1175,1175,.07,'sine',.004); }),
+    xp:wrap(()=>{ thump(.05,.3,988,988,.04); }),
+    lvl:wrap(()=>chord([262,330,392,523],.07,1.4)),
+    ready:wrap(()=>{ thump(.3,.14,170,70); hiss(.14,.03,{f:2600,q:3,at:.02}); }),
+    launch:wrap(()=>{ [0,.13,.26,.39,.52].forEach(at=>{ thump(.32,.15,150,50,at); hiss(.12,.04,{f:1000,q:1,at}); });
+      thump(.5,1.6,72,30,.72); hiss(.3,1.2,{f:3000,to:180,q:.5,at:.7,type:'lowpass'}); chord([131,196,262,330,392],.075,2.6,.74); }),
+    skip:wrap(()=>hiss(.12,.16,{f:1200,to:320,a:.03})),
+    invite:wrap(()=>{ api.whoosh(.6); thump(.07,.5,659,659,.12); thump(.06,.6,988,988,.2); })
   };
+  return api;
 })();
+// every control answers the hand: a tick under the pointer, a tap on press
+document.addEventListener('pointerover', e=>{ if(e.pointerType==='touch') return; const b=e.target.closest?.('button,select,a'); if(b && b!==document.__h){ Sfx.tick(); } document.__h=b; });
+document.addEventListener('pointerdown', e=>{ if(e.target.closest?.('button,select') && !e.target.closest('.seat,.take')) Sfx.tap(); });
+
 /* ================= STATE ================= */
 const S = {
   name:'Recruit', avatar:'⚡', games:['Valorant'], langs:['English'], styles:['Competitive','IGL'],
@@ -73,21 +107,25 @@ function loadState(){
 
 /* ================= DATA ================= */
 const GAMES = [
-  {n:'Valorant', kind:'Tactical shooter', art:'valorant'},
-  {n:'Minecraft', kind:'Sandbox', art:'minecraft'},
-  {n:'CS2', kind:'Tactical shooter', art:'cs2'},
-  {n:'Fortnite', kind:'Battle royale', art:'fortnite'},
-  {n:'League of Legends', kind:'MOBA', art:'lol'},
-  {n:'Rocket League', kind:'Car football', art:'rocket'},
-  {n:'Apex Legends', kind:'Battle royale', art:'apex'},
-  {n:'FIFA', kind:'Football', art:'fifa'},
-  {n:'Destiny 2', kind:'Looter shooter', art:'destiny'}
+  {n:'Valorant', kind:'Tactical shooter', art:'valorant', tint:'#ff4655'},
+  {n:'Minecraft', kind:'Sandbox', art:'minecraft', tint:'#5fd44a'},
+  {n:'CS2', kind:'Tactical shooter', art:'cs2', tint:'#2aa8ff'},
+  {n:'Fortnite', kind:'Battle royale', art:'fortnite', tint:'#6a5cff'},
+  {n:'League of Legends', kind:'MOBA', art:'lol', tint:'#4d6bff'},
+  {n:'Rocket League', kind:'Car football', art:'rocket', tint:'#2f7bff'},
+  {n:'Apex Legends', kind:'Battle royale', art:'apex', tint:'#ff5a26'},
+  {n:'FIFA', kind:'Football', art:'fifa', tint:'#35d06f'},
+  {n:'Destiny 2', kind:'Looter shooter', art:'destiny', tint:'#3fc0ff'}
 ];
-/* Photographs that suggest each game's world, never publisher key art: that
-   art is licensed to the publisher, and hot-linking it would leak viewers' IPs
-   to a third party. Sources are in assets/photos/CREDITS.txt. */
+/* Photographs from each game's own events, freely licensed; never publisher key
+   art. Self-hosted, so viewing PLAYRA tells no third party. Authors and licences
+   are in assets/photos/CREDITS.txt and must stay there. */
 const photo = n => `assets/photos/${n}.webp`;
 const gameBy = n => GAMES.find(g=>g.n===n) || GAMES[0];
+/* the room takes on the colour of the game in front of you */
+const glow = n => { const root=document.documentElement;
+  n ||= {dash:()=>tlSel?.game, lfg:()=>tlSel?.game, missions:()=>missionList().at(-1)?.game, tours:()=>tourList().at(-1)?.game, discover:()=>DECK[deckIdx]?.game, hubs:()=>hubSel}[root.dataset.view||'dash']?.();
+  root.style.setProperty('--glow', gameBy(n || S.games[0]).tint); };
 
 let LFG = [
   {game:'Valorant', goal:'Rank Push', title:'Need 2 Immortal for ranked, smokes main', tags:['Mumbai','Mic required','English'], slots:5, filled:3, mins:15},
@@ -157,7 +195,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
    pipeline (see DEPLOYMENT_ROADMAP.md re: Perspective API) — this just
    stops the obvious stuff before it ever reaches the database. */
 const BLOCKLIST = ['fuck','shit','bitch','nigger','faggot','cunt','asshole','whore','slut','retard','rape'];
-const hasBlockedWord = text => { const low=String(text).toLowerCase(); return BLOCKLIST.some(w=>low.includes(w)); };
+const hasBlockedWord = text => new RegExp(`\\b(${BLOCKLIST.join('|')})\\b`,'i').test(text);  // whole words, same as the database, so "grape" is fine
 function toast(title, desc='', cls=''){
   const t = el(`<div class="toast ${cls}"><b>${esc(title)}</b>${desc?`<span>${esc(desc)}</span>`:''}</div>`);
   const box = $('toasts');
@@ -181,7 +219,7 @@ const plural = (n,w) => `${n} ${w}${n===1?'':'s'}`;
    rather than keeping its own running total (which anyone could edit in
    devtools). `key` makes an award one-shot — replays are no-ops server-side.
    Guest mode has no server to ask, so it keeps the original local maths. */
-function levelUp(){ toast(`Level ${S.level}`, 'Your gamer card is updated'); Sfx.lvl(); }
+function levelUp(){ window.Stage?.pass?.print(); toast(`Level ${S.level}`, 'Your gamer card is updated'); Sfx.lvl(); }
 function addXP(n, why, key){
   const signedIn = Backend.enabled && Backend.currentUser();
   if(!signedIn){
@@ -218,10 +256,13 @@ function unlockAch(id, nm){
 const VIEW_NAMES = {dash:'Tonight', lfg:'Open seats', missions:'Missions', discover:'Find a duo', hubs:'Games', tours:'Tournaments', profile:'Gamer card'};
 function go(v){
   document.querySelectorAll('.view').forEach(x=>x.classList.remove('on'));
-  const view = $('view-'+v);
+  const view = $('view-'+v), was = VIEW_KEYS.indexOf(document.documentElement.dataset.view), dir = Math.sign(VIEW_KEYS.indexOf(v)-was);
+  if(was>=0 && dir) Sfx.whoosh(.45);
+  document.documentElement.style.setProperty('--dir', was<0 ? 0 : dir);
   // restart the entrance choreography even when re-entering the same view
   view.classList.remove('on'); void view.offsetWidth; view.classList.add('on');
-  document.documentElement.dataset.view = v;
+  document.documentElement.dataset.view = v; glow();
+  if(v==='discover') window.Stage?.peek?.($('deck').lastElementChild);
   document.querySelectorAll('.nav-btn').forEach(b=>{
     const on = b.dataset.view===v;
     b.classList.toggle('active', on);
@@ -266,21 +307,61 @@ const GOAL_PHRASE = {'Rank Push':'push my rank','Boss Kills':'kill a boss','Raid
 function setupLanding(){
   $('ldGoal').innerHTML = Object.entries(GOAL_PHRASE).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
   $('ldGame').innerHTML = '<option value="">any game</option>' + GAMES.map(g=>`<option>${g.n}</option>`).join('');
-  $('ldGoal').onchange = $('ldGame').onchange = renderLanding;
+  $('ldGoal').onchange = renderLanding;
+  $('ldGame').onchange = ()=>{ renderLanding(); if($('ldGame').value) window.Stage?.wall?.toName($('ldGame').value,true); };
+  setupHero();
   GAMES.forEach(g=>$('ldGames').appendChild(gameTile(g, ()=>{
-    $('ldGame').value = g.n; renderLanding();
-    $('ldBoardTitle').scrollIntoView({block:'center'});
+    pickLandingGame(g.n);
   })));
   renderLanding();
   Backend.track?.('landing_view', {});
 }
+/* The headline is true until someone sits down. */
+function seatsRow(box, filled, open){
+  $(box).innerHTML = Object.keys(AVATARS).slice(1,1+filled).map(k=>`<span class="big-seat">${avInner(k)}</span>`).join('')
+    + (open ? `<button class="big-seat open" aria-label="Take the open seat"><span>${open}</span></button>` : '');
+}
+function setTitle(a,b){ $('ldTitle').innerHTML=[a,b].map(t=>`<span class="ln"><span>${esc(t)}</span></span>`).join(''); }
+function setupHero(){
+  seatsRow('heroSeats',4,'You');
+  $('heroSeats').querySelector('button').onclick=e=>{
+    const b=e.currentTarget; if(b.classList.contains('taken')) return;
+    b.classList.add('taken'); b.innerHTML=avInner(S.avatar,S.name); Sfx.seat();
+    setTitle('Your squad','is ready to go');
+    setTimeout(startFromLanding, 900);
+  };
+  $('ldWall').addEventListener('front', e=>{
+    const g=e.detail; if(!$('app').classList.contains('on')) glow(g.name);
+    const n=LFG.filter(p=>p.game===g.name && openSeats(p)).length;
+    $('ldWallName').textContent=g.name; $('ldWallInfo').textContent = n ? `${plural(n,'squad')} with open seats` : `${g.kind}. Post the first goal`;
+    $('ldPick').textContent = n ? 'See the seats' : 'Start a squad'; $('ldPick').onclick=()=>pickLandingGame(g.name);
+  });
+  $('ldPrev').onclick=()=>window.Stage?.wall?.by(-1); $('ldNext').onclick=()=>window.Stage?.wall?.by(1);
+  let typing; $('ldName').value = S.onboarded ? S.name : '';
+  $('ldName').oninput=()=>{ clearTimeout(typing); typing=setTimeout(()=>window.Stage?.landingPass?.print(),120); };
+  $('ldClaim').onclick=startFromLanding;
+  $('ldName').onkeydown=e=>{ if(e.key==='Enter') $('ldClaim').click(); };
+}
+function pickLandingGame(name){
+  $('ldGame').value=name; renderLanding(); $('ldBoardTitle').scrollIntoView({block:'center'});
+}
+/* what gets printed on the 3D pass */
+function passData(where){
+  const land = where==='landing' && !S.onboarded, games = land && $('ldGame').value ? [$('ldGame').value] : S.games;
+  const goal = land ? $('ldGoal').value : S.goals[0];
+  return { name: (land ? $('ldName').value.trim() : S.name) || 'Your name', art: gameBy(games[0]).art,
+    avatar: AVATARS[S.avatar] ? photo('av-'+AVATARS[S.avatar][0]) : '',
+    lines: [games.slice(0,3).join(', '), GOAL_PHRASE[goal] ? 'Here to '+GOAL_PHRASE[goal] : '', land ? '' : 'Level '+S.level].filter(Boolean),
+    filled: land ? 4 : Math.min(5, Math.max(1, S.level)) };
+}
 function renderLanding(){
   if(!$('ldGoal').options.length) return;
   const goal=$('ldGoal').value, game=$('ldGame').value;
+  window.Stage?.landingPass?.print();
   const score = p => (p.game===game?2:0) + (p.goal===goal?1:0);
   const top = LFG.filter(p=>openSeats(p)).sort((a,b)=>score(b)-score(a) || a.expiresAt-b.expiresAt).slice(0,3);
   $('ldResults').innerHTML='';
-  top.forEach(p=>$('ldResults').appendChild(postRow(p, seat=>{ pendingSeat=seat; startFromLanding(); })));
+  top.forEach(p=>{ const r=postRow(p, seat=>{ Sfx.seat(); pendingSeat=seat; startFromLanding(); }); $('ldResults').appendChild(r); });
   const exact = top.filter(p=>(!game||p.game===game) && p.goal===goal).length;
   $('ldNote').textContent = !top.length ? 'No open seats right now. Post your goal and fill your own.'
     : (exact ? `${plural(exact,'squad')} with your exact goal, soonest first` : 'No exact match yet. These are the closest')
@@ -505,13 +586,22 @@ function renderTimeline(){
   soon.forEach((p,i)=>{
     const b = el(`<button class="tl-post" data-i="${i}" aria-pressed="${p===tlSel}" style="--p:${Math.max(0,(p.expiresAt-now)/36e3).toFixed(1)};top:${4+i%3*66}px">
       <span><b>${esc(p.game)}</b><small>${Math.max(1,Math.round((p.expiresAt-now)/6e4))} min, ${openSeats(p)} open</small></span></button>`);
-    b.onclick=()=>{ tlSel=p; renderTimeline(); };
+    b.onclick=()=>{ if(tlSel!==p) Sfx.whoosh(.5); tlSel=p; renderTimeline(); };
     $('timeline').appendChild(b);
   });
   if(had) $('timeline').children[had]?.focus();
-  $('tlDetail').innerHTML='';
-  if(tlSel) $('tlDetail').appendChild(postRow(tlSel));
-  else $('tlDetail').appendChild(el('<div class="empty"><b>No lobbies yet</b>Post your goal and be the first on the board.</div>'));
+  const d=$('tlDetail'), key=tlSel ? `${tlSel.id||tlSel.title}|${tlSel.filled}` : '';
+  if(d.dataset.key===key) return;      // same lobby, same seats: leave it alone
+  const swap = d.dataset.key?.split('|')[0]!==key.split('|')[0];
+  d.dataset.key=key; d.innerHTML='';
+  if(!tlSel){ d.appendChild(el('<div class="empty"><b>No lobbies yet</b>Post your goal and be the first on the board.</div>')); return; }
+  const p=tlSel, open=openSeats(p), art=gameBy(p.game).art;
+  $('lobbyImg').src=photo(art); if(document.documentElement.dataset.view==='dash') glow(); window.Stage?.lobby?.show(art);
+  const c=el(`<div class="lobby-card ${swap?'in':''}"><p class="lobby-game">${esc(p.game)} <span class="cd" data-expires="${p.expiresAt||''}"></span></p>
+    <h3>${esc(p.title)}</h3><p class="row-meta">${esc([...p.tags,p.author?`by ${p.author}`:''].filter(Boolean).join(', '))}</p>
+    <div class="lobby-act">${seatsHtml(p)}<button class="btn lg take" ${open?'':'disabled'}>${open?'Take a seat':'Full'}</button></div></div>`);
+  c.querySelectorAll('.take').forEach(b=>b.onclick=()=>joinSquad(p));
+  d.appendChild(c); tickCountdown(c.querySelector('.cd'));
 }
 setInterval(()=>{ if($('view-dash').classList.contains('on') && !document.hidden) renderTimeline(); }, 30000);
 function completeQuest(id){
@@ -542,7 +632,7 @@ function renderLfgFilters(){ filterChips('lfgFilters', LFG, lfgFilter, c=>{lfgFi
 function postRow(p, take=joinSquad){
   const open = openSeats(p);
   const meta = [p.game, ...p.tags, p.author?`by ${p.author}`:'', isSignedIn()&&!p.id?'sample post':''].filter(Boolean);
-  const row = el(`<article class="row">
+  const row = el(`<article class="row tilt" style="--tint:${gameBy(p.game).tint}">
     <img class="thumb" src="${photo(gameBy(p.game).art)}" alt="" width="96" height="64">
     <div><div class="row-title">${esc(p.title)}</div><div class="row-meta">${esc(meta.join(', '))}</div></div>
     <div class="row-seats">${seatsHtml(p)}<span>${open?plural(open,'seat')+' open':'Full'}</span></div>
@@ -574,6 +664,7 @@ function updateLfgPost(post){
   renderLfg();
 }
 async function joinSquad(p){
+  Sfx.seat();
   if(p.id && Backend.enabled && Backend.currentUser()){
     const updated = await Backend.joinLfgPost(p.id);
     if(updated) updateLfgPost(updated);
@@ -614,9 +705,9 @@ function missionList(){
 }
 let missionFilter='All';
 function missionCard(m){
-  const c=el(`<article class="panel mission-card">
-    <div class="top"><span>${esc(m.game)}</span><span>Difficulty ${m.diff} of 5</span></div>
-    <div class="m-goal">${esc(m.goal)}</div>
+  const c=el(`<article class="mission-card tilt" style="--tint:${gameBy(m.game).tint}">
+    <div class="m-pic"><img src="${photo(gameBy(m.game).art)}" alt="" loading="lazy"><div class="top"><span>${esc(m.game)}</span><span>Difficulty ${m.diff} of 5</span></div>
+    <div class="m-goal">${esc(m.goal)}</div></div>
     <div class="m-desc">${esc(m.desc||'')}</div>
     <div class="foot"><span>Posted by ${esc(m.by||'a player')}</span><button class="btn sm ghost">Join mission</button></div></article>`);
   c.querySelector('.btn').onclick=()=>{
@@ -683,6 +774,8 @@ async function submitMission(){
 }
 
 /* ================= GAMES ================= */
+let hubSel='';
+$('hubWall').addEventListener('front', e=>{ if(e.detail.name!==hubSel) selectHub(gameBy(e.detail.name)); });
 function renderHubs(){
   $('hubGrid').innerHTML='';
   GAMES.forEach(g=>$('hubGrid').appendChild(gameTile(g, ()=>{
@@ -690,11 +783,13 @@ function renderHubs(){
   })));
   selectHub(gameBy(S.games[0]));
 }
+function pickHub(name){ const g=gameBy(name); selectHub(g); addXPOnce('hub_'+g.n, XP_EVENTS.hub, `Opened ${g.n}`); $('hubDetail').scrollIntoView({behavior:'smooth',block:'nearest'}); }
 function selectHub(g){
+  hubSel=g.n; if(document.documentElement.dataset.view==='hubs') glow(); window.Stage?.hubs?.toName(g.n,true);
   document.querySelectorAll('#hubGrid .game-tile').forEach(t=>t.setAttribute('aria-pressed', t.dataset.game===g.n));
   const posts=LFG.filter(p=>p.game===g.n), ms=missionList().filter(m=>m.game===g.n), ts=tourList().filter(t=>t.game===g.n);
   const d=$('hubDetail');
-  d.innerHTML=`<div class="hub-top"><img src="${photo(g.art)}" alt=""><div><h2>${g.n}</h2>
+  d.innerHTML=`<div class="hub-top"><div><h2>${g.n}</h2>
     <p>${plural(posts.length,'squad')}, ${plural(ms.length,'mission')}, ${plural(ts.length,'tournament')}</p></div>
     <button class="btn">Post for ${g.n}</button></div><div class="rows"></div>`;
   d.querySelector('.btn').onclick=()=>{ postGameSel=g.n; openPost(); };
@@ -752,8 +847,8 @@ const tourList = () => LIVE_TOURS.length ? LIVE_TOURS : (isSignedIn() ? [] : TOU
 const registered = new Set();
 function tourRow(t){
   const key=t.id||t.name, on=registered.has(key);
-  const c=el(`<article class="row">
-    <div class="tour-date"><b>${esc(t.d)}</b><span>${esc(t.m)}</span></div>
+  const c=el(`<article class="row tour tilt" style="--tint:${gameBy(t.game).tint}">
+    <img class="tour-bg" src="${photo(gameBy(t.game).art)}" alt="" loading="lazy"><div class="tour-date"><b>${esc(t.d)}</b><span>${esc(t.m)}</span></div>
     <div><div class="row-title">${esc(t.name)}</div><div class="row-meta">${esc(t.game)}. ${esc(t.need)}</div></div>
     <div class="row-seats"><span class="prize">${esc(t.prize)}</span><span>Prize pool</span></div>
     <div class="row-act"><button class="btn sm ghost" ${on?'disabled':''}>${on?'Registered':'Register'}</button></div></article>`);
@@ -788,7 +883,7 @@ function renderProfile(){
   $('endorseList').innerHTML = isSignedIn()
     ? '<div class="empty"><b>No endorsements yet</b>They appear after squadmates endorse you.</div>'
     : '<div class="empty"><b>No endorsements yet</b>Play a session, then your squadmates can vouch for you.</div>';
-  renderAch();
+  renderAch(); window.Stage?.pass?.print();
   if(isSignedIn()){
     Backend.fetchEndorsementCounts(Backend.currentUser().id).then(counts=>{
       const entries = Object.entries(counts);
@@ -844,9 +939,9 @@ function renderDeck(){
   if(!rest.length){ d.appendChild(el('<div class="empty"><b>That is everyone for now</b>Go through them again, or check back later.<br><button class="btn" onclick="deckIdx=0;renderDeck()">Start over</button></div>')); return; }
   rest.reverse().forEach((p,i)=>{
     const pos = rest.length-1-i; // 0 = top
-    const card=el(`<div class="swipe-card ${pos===1?'behind':pos===2?'behind2':''}" ${pos?'aria-hidden="true"':''}>
+    const card=el(`<div class="swipe-card ${pos===1?'behind':pos===2?'behind2':''}" ${pos?'aria-hidden="true"':''} style="--tint:${gameBy(p.game).tint}">
       <div class="stamp invite">Invite</div><div class="stamp skip">Skip</div>
-      <img src="${photo(gameBy(p.game).art)}" alt="" draggable="false">
+      <img class="swipe-pic" src="${photo(gameBy(p.game).art)}" alt="" draggable="false">
       <div class="sc-in">
         <div class="sc-head"><div><b>${esc(p.n)}</b><span>${esc(p.game)}, ${esc(p.h)}</span></div><div class="pct">${p.compat}% fit</div></div>
         <div>${p.bars.map(b=>barHtml(b[0],b[1],b[1])).join('')}</div>
@@ -854,12 +949,13 @@ function renderDeck(){
     d.appendChild(card);
     if(pos===0) bindDrag(card,p);
   });
+  if(document.documentElement.dataset.view==='discover'){ glow(); window.Stage?.peek?.(d.lastElementChild); }
 }
 function bindDrag(card,p){
   let sx=0, dx=0, dragging=false;
   const start=e=>{dragging=true;sx=(e.touches?e.touches[0]:e).clientX;card.style.transition='none';};
   const move=e=>{ if(!dragging)return; dx=((e.touches?e.touches[0]:e).clientX)-sx;
-    card.style.transform=`translateX(${dx}px) rotate(${dx*.05}deg)`;
+    card.style.transform=`perspective(1100px) translateX(${dx}px) rotateY(${dx*.09}deg) rotate(${dx*.04}deg)`;
     card.querySelector('.stamp.invite').style.opacity=Math.max(0,dx/90);
     card.querySelector('.stamp.skip').style.opacity=Math.max(0,-dx/90); };
   const end=()=>{ if(!dragging)return; dragging=false;
@@ -877,7 +973,7 @@ function swipe(dir,p,card){
   p = p||DECK[deckIdx];
   swiping=true;
   card.style.transition='transform .3s cubic-bezier(.22,1,.36,1), opacity .3s';
-  card.style.transform=`translateX(${dir*560}px) rotate(${dir*22}deg)`; card.style.opacity=0;
+  card.style.transform=`perspective(1100px) translate3d(${dir*620}px,-20px,140px) rotateY(${dir*48}deg) rotate(${dir*16}deg)`; card.style.opacity=0;
   if(dir>0){
     Sfx.invite(); inviteRec(p);
   }
@@ -922,8 +1018,7 @@ function renderRoomMembers(members, selfKey){
   });
   if(members.length<2) wrap.appendChild(el(`<div class="rm waiting"><div class="rm-n">Open seat</div><div class="rm-s">Waiting for a player</div></div>`));
   if(allReady && !roomLocked){
-    roomLocked = true; Sfx.launch();
-    toast('Everyone is ready','Discord handles are unlocked, add each other');
+    roomLocked = true; rush(members.length, 'Discord handles are unlocked');
     unlockAch('clutch','First Clutch');
   }
 }
@@ -964,8 +1059,16 @@ $('readyBtn').onclick=()=>{
   ready('rm-3');
   setTimeout(()=>{ if(roomPost===mine) ready('rm-2'); },900);
   setTimeout(()=>{ if(roomPost!==mine) return;   // left before the squad locked
-    roomLocked=true; Sfx.launch(); toast('Everyone is ready','See you in the lobby'); unlockAch('clutch','First clutch'); closeRoom(); },2100);
+    roomLocked=true; const n=roomPost.filled||4, g=roomPost.game; closeRoom(); rush(n, `${g}, see you in the lobby`); unlockAch('clutch','First clutch'); },2100);
 };
+/* the payoff: every seat fills, one thud each, then it gets out of the way */
+let rushTimer;
+function rush(n, sub){
+  $('rushTitle').textContent='Squad locked in'; $('rushSub').textContent=sub; seatsRow('rushSeats',Math.min(5,Math.max(2,n)),'');
+  const r=$('rush'); r.classList.remove('on'); void r.offsetWidth; r.classList.add('on'); Sfx.launch(); window.Stage?.rush?.go();
+  clearTimeout(rushTimer); rushTimer=setTimeout(()=>r.classList.remove('on'), 3400);
+}
+$('rush').onclick=()=>$('rush').classList.remove('on');
 function closeRoom(){
   clearInterval(roomTimer);
   // sample posts: leaving before lock gives the seat back
@@ -1070,7 +1173,7 @@ function pickCloud(id, opts, selArr, max=4){
 }
 function onboardOpen(edit=false){
   OB.step=1; obShow();
-  $('obName').value = edit? S.name : '';
+  $('obName').value = edit ? S.name : $('ldName').value.trim();
   $('obDiscord').value = S.discord || '';
   $('obDiscord').readOnly = S.discordVerified;
   $('obDiscord').classList.toggle('verified', S.discordVerified);
@@ -1136,16 +1239,36 @@ $('moodBtn').onclick=()=>{
 };
 
 /* ================= SOUND TOGGLE ================= */
-$('soundBtn').onclick=()=>{ const on=Sfx.toggle(); $('soundBtn').classList.toggle('muted',!on); $('soundBtn').setAttribute('aria-pressed',on);
-  $('soundBtn').title = on?'Sound on':'Sound off'; };
+const SOUND_BTNS=['soundBtn','landSound'];
+function showSound(){ SOUND_BTNS.forEach(id=>{ const b=$(id); b.classList.toggle('muted',!Sfx.on); b.setAttribute('aria-pressed',Sfx.on); b.title=Sfx.on?'Sound on':'Sound off'; }); }
+SOUND_BTNS.forEach(id=>$(id).onclick=()=>{ Sfx.toggle(); showSound(); }); showSound();
+
+/* ================= TOUCH AND LIGHT =================
+   Cards lean toward the pointer and catch a neutral light where it is. */
+document.addEventListener('pointermove', e=>{
+  if(e.pointerType==='touch') return;
+  const c=e.target.closest?.('.tilt,.row,.btn'); if(!c) return;
+  const r=c.getBoundingClientRect(), x=(e.clientX-r.left)/r.width, y=(e.clientY-r.top)/r.height;
+  c.style.setProperty('--mx',x*100+'%'); c.style.setProperty('--my',y*100+'%');
+  // a wide row turns less, or its far end would swing out of the page
+  const k=Math.min(1,440/r.width);
+  if(c.classList.contains('tilt')){ c.style.setProperty('--rx',((.5-y)*10).toFixed(2)+'deg'); c.style.setProperty('--ry',((x-.5)*14*k).toFixed(2)+'deg'); }
+},{passive:true});
+document.addEventListener('pointerover', e=>{ const t=e.target.closest?.('.tilt')?.style.getPropertyValue('--tint'); if(t) document.documentElement.style.setProperty('--glow',t); });
+document.addEventListener('pointerout', e=>{ const c=e.target.closest?.('.tilt'); if(c && !c.contains(e.relatedTarget)){ c.style.setProperty('--rx','0deg'); c.style.setProperty('--ry','0deg'); } });
+// the 3D arrives after the page; hand it whatever is already on screen
+addEventListener('stage', ()=>{ const S3=window.Stage; if(tlSel) S3.lobby?.show(gameBy(tlSel.game).art); if(document.documentElement.dataset.view==='discover') S3.peek?.($('deck').lastElementChild); if($('ldGame').value) S3.wall?.toName($('ldGame').value,true); S3.hubs?.toName(hubSel||S.games[0],true); S3.landingPass?.print(); S3.pass?.print(); });
 
 /* ================= ENTER ================= */
 function takePendingSeat(){ const p=pendingSeat; pendingSeat=null; if(p) joinSquad(p); }
 function enterApp(){
-  $('landing').classList.add('gone');
-  $('app').classList.add('on');
+  const dive = window.Stage?.dive() || 0;
+  if(dive) Sfx.dive();
+  $('landing').classList.add('gone'); $('landing').classList.toggle('dive', !!dive);
+  $('app').classList.add('on'); glow();
+  setTimeout(()=>{ $('landing').style.display='none'; }, dive+500);
   window.scrollTo(0,0);
-  if(S.onboarded) takePendingSeat(); else onboardOpen(false);
+  if(S.onboarded) takePendingSeat(); else setTimeout(()=>onboardOpen(false), dive*.6);
 }
 $('enterBtn').onclick=startFromLanding;
 
