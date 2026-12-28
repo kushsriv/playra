@@ -57,7 +57,7 @@ jobs:
             -H "apikey: $SUPABASE_ANON_KEY" "${SUPABASE_URL%/}/rest/v1/rpc/schema_version" || true)
           version=$(cat version.txt 2>/dev/null || true); rm -f version.txt
           echo "The database answered HTTP $code: $version"
-          if [ "$code" = 404 ] || { [ "$code" = 200 ] && [ "$version" -lt 4 ]; }; then
+          if [ "$code" = 404 ] || { [ "$code" = 200 ] && [ "$version" -lt 5 ]; }; then
             echo "::error::The database is out of date. Paste supabase/schema.sql into the Supabase SQL Editor, run it, then re-run this job."
             exit 1
           fi

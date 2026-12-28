@@ -293,7 +293,7 @@ const Backend = (() => {
       const { error } = await client.rpc('delete_my_account');
       if(error) throw error;
       return true;
-    }catch(e){ console.warn('[backend] deleteMyAccount failed', e); return false; }
+    }catch(e){ console.warn('[backend] deleteMyAccount failed', e); return String(e?.message).includes('BANNED') ? 'banned' : false; }
   }
 
   /* ---- error reporting ----
@@ -390,7 +390,7 @@ const Backend = (() => {
       if(error) throw error;
       const row = Array.isArray(data) ? data[0] : data;
       return row ? rowToPost(row) : null; // null = post full or expired
-    }catch(e){ console.warn('[backend] joinLfgPost failed', e); return classifyDbError(e); }
+    }catch(e){ console.warn('[backend] joinLfgPost failed', e); return String(e?.message).includes('GONE') ? 'refused' : classifyDbError(e); }
   }
   // the squad this player already sits in, on any device
   async function fetchMySeat(){
@@ -475,28 +475,14 @@ const Backend = (() => {
     }catch(e){ console.warn('[backend] leaveSquad failed', e); return false; }
   }
 
-  /* Presence is sharded across PRESENCE_SHARDS channels rather than putting
-     every account in one. A single channel makes the whole userbase share one
-     connection's fan-out and one presence payload, which is the first thing
-     that falls over under load. Each client joins one shard deterministically
-     and the displayed count is scaled by the shard count — an estimate, but a
-     cheap one that keeps working as the userbase grows. */
-  const PRESENCE_SHARDS = 8;
-  function shardFor(key){
-    let h = 0;
-    for(let i=0;i<key.length;i++) h = (h*31 + key.charCodeAt(i)) | 0;
-    return Math.abs(h) % PRESENCE_SHARDS;
-  }
+  // shortcut: everyone shares one presence channel, split it when hundreds are online at once
   function joinPresence(name, onCountChange){
     if(!enabled) return;
     const user = currentUser();
     const key = user ? user.id : `guest-${Math.random().toString(36).slice(2)}`;
-    const shard = shardFor(key);
-    presenceChannel = client.channel(`operators-online-${shard}`, { config: { presence: { key } } });
+    presenceChannel = client.channel('operators-online', { config: { presence: { key } } });
     presenceChannel.on('presence', { event: 'sync' }, () => {
-      const inShard = Object.keys(presenceChannel.presenceState()).length;
-      // scale the shard's population up to an estimate of the whole
-      onCountChange(Math.max(inShard, Math.round(inShard * PRESENCE_SHARDS)));
+      onCountChange(Object.keys(presenceChannel.presenceState()).length);
     });
     presenceChannel.subscribe(status => {
       if(status === 'SUBSCRIBED') presenceChannel.track({ name, online_at: new Date().toISOString() });

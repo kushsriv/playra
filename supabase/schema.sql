@@ -86,6 +86,12 @@ create policy "users can delete their own lfg posts"
 
 create index if not exists lfg_posts_expires_at_idx on public.lfg_posts (expires_at);
 
+-- The forms limit what you can type; a script calling the API skips the forms.
+create or replace function public.short_list(items text[])
+returns text[] language sql immutable as $$
+  select coalesce(array_agg(left(x, 40)), '{}') from (select x from unnest(items) x where x is not null limit 6) t;
+$$;
+
 -- ============ POSTING ============
 -- The client picks game, title, tags, slots and a start time. The rest is ours.
 create or replace function public.clean_lfg_post()
@@ -102,7 +108,8 @@ begin
   new.created_at := now();
   new.filled     := 1;
   new.title      := left(new.title, 90);
-  new.tags       := new.tags[1:6];
+  new.game       := left(new.game, 40);
+  new.tags       := public.short_list(new.tags);
   new.slots      := greatest(2, least(10, new.slots));
   new.expires_at := least(new.expires_at, now() + interval '4 hours');
   new.author_name := (select name from public.profiles where id = new.user_id);
@@ -131,6 +138,11 @@ create table if not exists public.endorsements (
 
 create unique index if not exists endorsements_unique_idx
   on public.endorsements (from_user, to_user, trait);
+
+-- shown on someone else's card, so only the words the site offers (ENDORSE in js/app.js)
+alter table public.endorsements drop constraint if exists known_trait;
+alter table public.endorsements add constraint known_trait check (trait in
+  ('Communication','Clutch','Leadership','Patient','Funny','Teacher','Reliable','No toxicity')) not valid;
 
 alter table public.endorsements enable row level security;
 
@@ -193,8 +205,8 @@ returns trigger
 language plpgsql
 as $$
 begin
-  if public.contains_blocked_word(new.title) then
-    raise exception 'MODERATION: LFG title contains blocked language';
+  if public.contains_blocked_word(concat_ws(' ', new.title, new.game, array_to_string(new.tags, ' '))) then
+    raise exception 'MODERATION: LFG post contains blocked language';
   end if;
   return new;
 end;
@@ -210,8 +222,8 @@ returns trigger
 language plpgsql
 as $$
 begin
-  if public.contains_blocked_word(new.name) then
-    raise exception 'MODERATION: callsign contains blocked language';
+  if public.contains_blocked_word(concat_ws(' ', new.name, new.avatar, array_to_string(new.games || new.langs || new.styles || new.goals, ' '))) then
+    raise exception 'MODERATION: gamer card contains blocked language';
   end if;
   return new;
 end;
@@ -372,6 +384,8 @@ begin
   or new.banned_until is distinct from old.banned_until then
     raise exception 'PROGRESSION: moderation flags are server-controlled';
   end if;
+  -- the age group decides who can meet whom, so it is answered once
+  new.age_bracket := coalesce(old.age_bracket, new.age_bracket);
   return new;
 end;
 $$;
@@ -569,6 +583,10 @@ begin
   if not exists (select 1 from public.squad_members where session_id = sid and user_id = uid and left_at is null) then
     if exists (select 1 from public.my_seat()) then raise exception 'SEATED: leave your squad first'; end if;
     if (select count(*) from public.squad_members where session_id = sid and left_at is null) >= post.slots then return; end if;
+    -- pressing ready swaps handles, so everyone here must be someone the caller may meet
+    if exists (select 1 from public.squad_members m where m.session_id = sid and m.left_at is null and not public.may_meet(m.user_id)) then
+      raise exception 'GONE: that lobby is not open to you';
+    end if;
     insert into public.squad_members (session_id, user_id, name)
     select sid, uid, name from public.profiles where id = uid
     on conflict (session_id, user_id) do update set left_at = null, ready_at = null, joined_at = now();
@@ -602,21 +620,24 @@ grant execute on function public.join_lfg(uuid) to authenticated;
 -- over between two players who have both pressed ready.
 create or replace function public.squad_room(p_post uuid)
 returns jsonb
-language sql
+language plpgsql   -- not sql: may_meet() is created further down
 stable
 security definer
 set search_path = public
 as $$
+begin return (
   select jsonb_build_object('session', s.id, 'members', (
       select jsonb_agg(jsonb_build_object(
                'key', m.user_id, 'name', p.name, 'avatar', p.avatar, 'ready', m.ready_at is not null,
-               'discord', case when me.ready_at is not null and m.ready_at is not null then p.discord_handle end)
+               'discord', case when me.ready_at is not null and m.ready_at is not null
+                 and (m.user_id = me.user_id or public.may_meet(m.user_id)) then p.discord_handle end)
              order by m.joined_at, m.user_id)
         from public.squad_members m join public.profiles p on p.id = m.user_id
        where m.session_id = s.id and m.left_at is null))
     from public.squad_sessions s
     join public.squad_members me on me.session_id = s.id and me.user_id = auth.uid() and me.left_at is null
-   where s.post_id = p_post and not public.is_banned(auth.uid());
+   where s.post_id = p_post and not public.is_banned(auth.uid()));
+end;
 $$;
 
 create or replace function public.set_ready(p_post uuid)
@@ -811,7 +832,7 @@ returns trigger
 language plpgsql
 as $$
 begin
-  if public.contains_blocked_word(new.goal) or public.contains_blocked_word(new.description) then
+  if public.contains_blocked_word(concat_ws(' ', new.goal, new.description, new.game)) then
     raise exception 'MODERATION: mission contains blocked language';
   end if;
   return new;
@@ -1019,6 +1040,8 @@ declare
   uid uuid := auth.uid();
 begin
   if uid is null then raise exception 'AUTH: sign in required'; end if;
+  -- the ban lives on the account, so deleting it would lift the ban
+  if public.is_banned(uid) then raise exception 'BANNED: account suspended'; end if;
   delete from auth.users where id = uid;
 end;
 $$;
@@ -1271,6 +1294,14 @@ as $$
 begin
   new.discord_handle := public.discord_name(new.id);
   new.updated_at := now();
+  new.name   := left(new.name, 32);
+  new.avatar := left(new.avatar, 16);
+  new.games  := public.short_list(new.games);
+  new.langs  := public.short_list(new.langs);
+  new.styles := public.short_list(new.styles);
+  new.goals  := public.short_list(new.goals);
+  new.terms_version := left(new.terms_version, 20);
+  if length(new.quests::text) > 2000 then new.quests := '{}'; end if;
   return new;
 end;
 $$;
@@ -1481,6 +1512,9 @@ as $$
 begin
   new.created_at := case when tg_op = 'INSERT' then now() else old.created_at end;
   new.author_name := (select name from public.profiles where id = new.user_id);
+  new.game        := left(new.game, 40);
+  new.goal        := left(new.goal, 90);
+  new.description := left(new.description, 180);
   return new;
 end;
 $$;
@@ -1500,7 +1534,7 @@ revoke all on function
 
 -- The deploy reads this and refuses to ship a site this database cannot serve.
 create or replace function public.schema_version()
-returns int language sql immutable as $$ select 4 $$;
+returns int language sql immutable as $$ select 5 $$;
 
 -- the result the SQL Editor shows when all of the above worked
 select public.schema_version() as playra_database_version;
