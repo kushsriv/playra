@@ -238,7 +238,7 @@ function addXP(n, why, key){
 function renderXP(){
   $('xpFill').style.transform = `scaleX(${Math.min(1, S.xp/S.xpNeed)})`;
   $('xpNow').textContent=S.xp; $('xpNeed').textContent=S.xpNeed;
-  $('lvlNum').textContent=S.level; $('sideLvl').textContent=S.level; $('gcLvl').textContent=S.level;
+  $('lvlNum').textContent=S.level; $('gcLvl').textContent=S.level;
 }
 function unlockAch(id, nm){
   if(S.achievements.has(id)) return;
@@ -630,25 +630,25 @@ function renderQuests(){
   tickCountdown($('questCnt').lastChild);
 }
 /* The game you picked, filling the screen, with the lobby in it that starts first. */
-let tlSel = null, heroGame = '';
+let heroGame = '';
 function renderHero(){
   const soon = LFG.filter(openSeats).sort((a,b)=>a.expiresAt-b.expiresAt), mine = LFG.find(isMySeat);
   const g = gameBy(heroGame || (mine||soon[0])?.game || S.games[0]);
-  const p = tlSel = mine?.game===g.n ? mine : soon.find(x=>x.game===g.n) || null;
+  const p = mine?.game===g.n ? mine : soon.find(x=>x.game===g.n) || null;
   document.querySelectorAll('#playGames .game-tile').forEach(t=>t.setAttribute('aria-pressed', t.dataset.game===g.n));
-  const d=$('tlDetail'), key=`${g.n}|${p ? `${p.id||p.title}|${p.filled}|${isMySeat(p)}` : !!seatHeld()}`;
+  const d=$('tlDetail'), key=`${g.n}|${!!seatHeld()}|${p ? `${p.id||p.title}|${p.filled}|${isMySeat(p)}` : ''}`;
   if(d.dataset.key===key) return;      // same game, same seats: leave it alone
   const swap = d.dataset.key?.split('|')[0]!==g.n;
   d.dataset.key=key;
   if(swap){ const k=$('playGames'), t=k.querySelector('[aria-pressed=true]'); if(t) k.scrollTo({left:t.offsetLeft-(k.clientWidth-t.offsetWidth)/2, behavior:'smooth'}); $('lobbyImg').src=photo(g.art); if(document.documentElement.dataset.view==='dash') glow(); window.Stage?.lobby?.show(g.art); }
   d.innerHTML = p ? `<div class="lobby-card ${swap?'in':''}"><p class="lobby-game">${esc(p.game)} <span class="cd" data-expires="${p.expiresAt||''}"></span></p>
       <h2>${esc(p.title)}</h2><p class="row-meta">${esc([...p.tags,p.author?`by ${p.author}`:''].filter(Boolean).join(', '))}</p>
-      <div class="lobby-act">${seatsHtml(p)}<button class="btn lg take">${joinLabel(p)}</button>${seatHeld()?'':'<button class="btn lg ghost make">Create your own</button>'}</div></div>`
+      <div class="lobby-act">${seatsHtml(p)}<button class="btn lg take">${joinLabel(p)}</button><button class="btn lg ghost make">Create your own</button></div></div>`
     : `<div class="lobby-card ${swap?'in':''}"><p class="lobby-game">${g.kind}</p><h2 class="name">${g.n}</h2>
-      <p class="row-meta">No open lobbies yet. Create one and other players can join you.</p>
+      <p class="row-meta">Nobody has an open lobby for this game yet.</p>
       <div class="lobby-act"><button class="btn lg make">Create a lobby</button><button class="btn lg ghost" onclick="shareSite()">Invite a friend</button></div></div>`;
   d.querySelectorAll('.take').forEach(b=>b.onclick=()=>joinSquad(p));
-  if(d.querySelector('.make')) d.querySelector('.make').onclick=()=>{ postGameSel=g.n; openPost(); };
+  const make=d.querySelector('.make'); make.hidden=!!seatHeld(); make.onclick=()=>{ postGameSel=g.n; openPost(); };
   if(p) tickCountdown(d.querySelector('.cd'));
 }
 function completeQuest(id){
@@ -722,7 +722,7 @@ function updateLfgPost(post){
 let mySeat = null;
 const isLive = p => !!(p.id && Backend.enabled && Backend.currentUser());
 const seatHeld = () => mySeat && mySeat.expiresAt > Date.now() ? mySeat : null;
-function setSeat(p){ mySeat = p; showSeat(); renderLfg(); }
+function setSeat(p){ mySeat = p; if(p) heroGame = p.game; showSeat(); renderLfg(); }
 const isMySeat = p => !!seatHeld() && (p===mySeat || !!(p.id && p.id===mySeat.id));
 const joinLabel = p => isMySeat(p) ? 'Open your lobby' : openSeats(p) ? 'Join' : 'Full';
 function showSeat(){
@@ -994,9 +994,9 @@ function renderTours(){
 const barHtml = (label,v,n) => `<div class="bar" style="--v:${v}%"><span>${esc(label)}</span><i></i><em>${n}</em></div>`;
 function renderProfile(){
   $('gcPhoto').src=photo(gameBy(S.games[1]||S.games[0]).art);
-  $('gcName').textContent=S.name; $('sideName').textContent=S.name;
+  $('gcName').textContent=S.name;
   $('gcHandle').innerHTML=`Level <span id="gcLvl">${S.level}</span>`;
-  ['sideAv','gcAv'].forEach(id=>$(id).innerHTML=avInner(S.avatar,S.name));
+  $('gcAv').innerHTML=avInner(S.avatar,S.name);
   $('gcTags').innerHTML = [['Games',S.games],['Plays',S.styles],['Speaks',S.langs],['Wants to',S.goals]]
     .map(([k,v])=>`<div><dt>${k}</dt><dd>${esc((v||[]).join(', ')||'Not set')}</dd></div>`).join('');
   $('sampleNote').style.display = Backend.enabled ? 'none' : '';
@@ -1062,7 +1062,7 @@ function renderDeck(){
     : `<div class="solo"><div class="swipe-card" style="--tint:${gameBy(S.games[0]).tint}"><img class="swipe-pic" src="${photo(gameBy(S.games[0]).art)}" alt="">
         <div class="sc-in"><div class="sc-head"><div><b>${esc(S.name)}</b><span>${esc([S.games[0],'Level '+S.level,MOODS[moodIdx]].filter(Boolean).join(', '))}</span></div></div>
         <div class="sc-tags">${esc([...S.styles,...S.langs].join(', '))}</div></div></div>
-        <div><h3>You are the first one here</h3><p>This is your card. Friends see it when they sign in, and theirs show up here for you to invite.</p>
+        <div><h3>No players to show yet</h3><p>This is your card. Friends see it when they sign in, and theirs show up here for you to invite.</p>
         <button class="btn lg" onclick="shareSite()">Invite a friend</button></div></div>`)); return; }
   rest.reverse().forEach((p,i)=>{
     const pos = rest.length-1-i; // 0 = top
