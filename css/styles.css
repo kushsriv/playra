@@ -220,7 +220,6 @@ button.seat:hover,button.seat:focus-visible{background:var(--accent);transform:t
 .badge{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .badge.new{min-width:20px;padding:0 6px;border-radius:10px;background:var(--accent);color:var(--on-accent);font-weight:600;line-height:20px;text-align:center}
 [hidden]{display:none!important}
-.spacer{flex:1}
 .subnav{display:flex;gap:24px;padding:0 32px;background:var(--bg);border-bottom:1px solid var(--line)}
 .subnav button{min-height:48px;color:var(--dim);font-weight:500}
 .subnav button:hover{color:var(--ink)}
@@ -232,10 +231,6 @@ button.seat:hover,button.seat:focus-visible{background:var(--accent);transform:t
 #recGrid .btn-row{grid-column:1/-1}
 .deck.none{height:auto;width:100%}
 .row-act .cd::before,.lobby-game .cd::before,.seat-pill .cd::before{content:"Starts in "}
-.side-user{display:flex;align-items:center;gap:12px;padding:8px;border-radius:var(--r);transition:background-color .15s}
-.side-user:hover{background:var(--card)}
-.side-user .nm,.side-user .lv{display:block;line-height:1.35}
-.side-user .lv{font-size:13px;color:var(--muted)}
 .main{min-width:0;outline:0;overflow:clip;background:var(--bg)}
 .topbar{position:sticky;top:0;z-index:15;display:flex;align-items:center;gap:16px;height:56px;padding:0 32px;background:var(--bg);border-bottom:1px solid var(--line)}
 .sample-note,.presence{font-size:14px;color:var(--muted)}
@@ -488,7 +483,6 @@ button.line:hover b{text-decoration:underline;text-underline-offset:4px}
   .side{position:fixed;inset:0 0 auto;height:72px;z-index:20;flex-direction:row;align-items:center;gap:4px;padding:0 48px;background:linear-gradient(rgba(8,9,10,.8),transparent);transition:background-color .2s}
   .scrolled .side{background:var(--deep)}
   .side .logo{padding:0 32px 0 0}
-  .side .spacer,.side-user{display:none}
   .nav-btn{min-height:40px;font-size:16px;font-weight:500;color:#d3d4d9}
   .nav-btn svg{display:none}
   .nav-btn:hover{background:rgba(237,237,240,.08)}
@@ -510,8 +504,9 @@ button.line:hover b{text-decoration:underline;text-underline-offset:4px}
   #view-profile .view-head{justify-content:flex-start;align-items:center;gap:32px}   /* the right side belongs to the hanging card */
   .wall.in-app{margin-inline:-48px;height:520px}
 }
+@media (min-width:761px) and (max-width:1240px){.xpwrap,.presence{display:none!important}}
 @media (min-width:761px) and (max-width:1100px){
-  .xpwrap,.presence{display:none!important}
+  .mood-k{display:none}
   .side,.topbar{padding-inline:0}.side{padding-left:24px}.topbar{right:24px}.side .logo{padding-right:12px}
 }
 /* controls and copy that sit on a photo need their own ground */
@@ -538,7 +533,7 @@ button.line:hover b{text-decoration:underline;text-underline-offset:4px}
 #tourList>.tour:first-child::before,#tourList>.tour:first-child .tour-bg,#tourList>.tour:first-child .peek{display:none}
 #tourList>.tour:first-child>div:nth-of-type(2){flex:1 0 100%;order:-1}
 #tourList>.tour:first-child{align-content:flex-end}
-#tourList>.tour:first-child .row-title{font-size:clamp(44px,9vw,148px);line-height:.88;font-stretch:122%;letter-spacing:-.04em;text-wrap:balance}
+#tourList>.tour:first-child .row-title{font-size:clamp(44px,9vw,148px);line-height:.88;font-stretch:122%;letter-spacing:-.04em;text-wrap:balance;overflow-wrap:anywhere}
 #tourList>.tour:first-child .row-meta{margin-top:20px;font-size:18px}
 #tourList>.tour:first-child .prize{font-size:40px;line-height:1}
 #tourList>.tour:first-child :has(>.prize){text-align:left}
@@ -560,7 +555,7 @@ button.line:hover b{text-decoration:underline;text-underline-offset:4px}
 @media (max-width:760px){
   #app.on{grid-template-columns:minmax(0,1fr)}
   .side{position:fixed;inset:auto 0 0;height:auto;z-index:30;flex-direction:row;gap:0;padding:4px 4px max(4px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
-  .side .logo,.spacer,.side-user,#lfgBadge{display:none}
+  .side .logo,#lfgBadge{display:none}
   .nav-btn{position:relative}
   .badge.new{position:absolute;top:4px;left:calc(50% + 8px)}
   .nav-btn{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:4px;min-height:48px;padding:0}

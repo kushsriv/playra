@@ -67,11 +67,15 @@ test('one squad at a time: closing the room keeps the seat, only leaving frees y
   await expect(page.locator('#roomSub')).toContainText('Valorant');   // puts you back in the first
   expect(await filled('Minecraft')).toBe(other);
   await page.keyboard.press('Escape');
+  await expect(page.locator('#tlDetail h2')).toContainText('Immortal');   // Play shows your lobby
+  await page.click('#playGames [data-game="Fortnite"]');
+  await expect(page.locator('#tlDetail .make')).toBeHidden();             // and never offers a second one
   await page.evaluate(() => openPost());                        // hosting is a second squad too
   await expect(page.locator('#postOv')).not.toHaveClass(/on/);
 
   await page.click('#leaveBtn');
   await expect(page.locator('#seatPill')).toBeHidden();
+  await expect(page.locator('#tlDetail .make')).toBeVisible();
   await row('Minecraft').locator('.btn.take').click();
   await expect(page.locator('#roomSub')).toContainText('Minecraft');
   expect(await filled('Minecraft')).toBe(other + 1);
@@ -378,6 +382,18 @@ test('Back moves inside the app, and a refresh keeps the page you were on', asyn
   await page.reload();
   await page.click('#enterBtn');
   await expect(page.locator('#view-discover')).toBeVisible();
+});
+
+test('the top bar never covers the tabs', async ({ page }) => {
+  await enterApp(page);
+  for (const width of [761, 768, 1101, 1241]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await page.evaluate(() => {
+      document.getElementById('sampleNote').hidden = true; document.getElementById('presenceBadge').style.display = 'inline-flex'; document.getElementById('moodTxt').textContent = 'Tournament';
+      const first = Math.min(...[...document.querySelectorAll('.topbar > *')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect().left));
+      return first - [...document.querySelectorAll('.side .nav-btn')].at(-1).getBoundingClientRect().right;
+    }), `at ${width}`).toBeGreaterThan(0);
+  }
 });
 
 test('no page is wider than a phone', async ({ page }) => {
