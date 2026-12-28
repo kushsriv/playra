@@ -268,6 +268,12 @@ test('the 3D stage draws the hero, the wall and the card under the pointer', asy
   expect(errors).toEqual([]);
 });
 
+test('the real Supabase file ships with the site, so no visitor falls back to sample players', async ({ page }) => {
+  await page.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "window.PLAYRA_CONFIG={SUPABASE_URL:'http://localhost:1',SUPABASE_ANON_KEY:'x'}" }));
+  await page.goto('/index.html');
+  expect(await page.evaluate(() => Backend.enabled && LFG.length + DECK.length)).toBe(0);
+});
+
 test('a live squad room shows what the database says, and nothing personal is sent', async ({ page }) => {
   const me = '00000000-0000-0000-0000-00000000000a';
   await page.route('**/supabase.min.js', r => r.fulfill({ contentType: 'text/javascript', body: `
@@ -284,10 +290,16 @@ test('a live squad room shows what the database says, and nothing personal is se
     window.supabase = { createClient:()=>({
       auth:{ getSession:async()=>({ data:{ session:{ user:{ id:'${me}', user_metadata:{ full_name:'ann_real' } } } } }), onAuthStateChange(){} },
       from:t=>query(t, t === 'lfg_posts' ? [post] : []), channel:()=>channel, removeChannel(){},
-      rpc:async(n, a)=>{ calls.push([n, a]); if (window.seated && n === 'join_lfg') return { data:null, error:{ message:'SEATED: leave your squad first' } }; return { data: rpc[n]?.() ?? null, error:null }; } }) };` }));
+      rpc:async(n, a)=>{ calls.push([n, a]); if (a?.post_id === 'p3') return { data:null, error:{ message:'GONE: that lobby is not open to you' } }; if (window.seated && n === 'join_lfg') return { data:null, error:{ message:'SEATED: leave your squad first' } }; return { data: rpc[n]?.() ?? null, error:null }; } }) };` }));
   await page.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "window.PLAYRA_CONFIG={SUPABASE_URL:'http://x',SUPABASE_ANON_KEY:'x'}" }));
   await page.goto('/index.html');
   await page.waitForFunction(() => LFG.some(p => p.id === 'p1'));
+  // a lobby the database keeps from us leaves the list, and the age group is not asked twice
+  await page.evaluate(() => { LFG.push({ ...LFG[0], id: 'p3' }); return joinSquad(LFG.at(-1)); });
+  expect(await page.evaluate(() => LFG.map(p => p.id).join() + !!seatHeld())).toBe('p1false');
+  await page.evaluate(() => onboardOpen(true));
+  await expect(page.locator('#agePick')).toBeHidden();
+  await page.evaluate(() => closeOv('onboardOv'));
   // another device already took a seat in p1: the database refuses p2 and we land in p1
   await page.click('#enterBtn');
   await page.reload();

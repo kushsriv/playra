@@ -157,6 +157,48 @@ select be('bob'), ok('your blocks are listed so you can undo them', (select stat
 reset role; update profiles set age_bracket = '13_17' where id = uid('typed'); set role authenticated;
 select be('dan'), refused('an adult inviting a minor', format('select send_invite(%L)', uid('typed')));
 
+-- lobbies follow the same rule as invites
+reset role;
+create function lobby(who text) returns uuid language sql security definer as $$
+  select p.id from lfg_posts p join auth.users u on u.id = p.user_id where u.email = who order by p.created_at desc limit 1 $$;
+insert into auth.users (email) select unnest(array['kid', 'kid2', 'host', 'foe']);
+insert into auth.identities (user_id, provider, identity_data)
+  select id, 'discord', jsonb_build_object('full_name', email || '_real') from auth.users where email in ('kid', 'kid2', 'host', 'foe');
+set role authenticated;
+do $$ declare w text; begin
+  foreach w in array array['kid', 'kid2', 'host', 'foe'] loop
+    perform be(w);
+    insert into profiles (id, name, onboarded, age_bracket) values (uid(w), w, true, case when w like 'kid%' then '13_17' else '18_plus' end);
+  end loop;
+  foreach w in array array['kid', 'host'] loop
+    perform be(w);
+    insert into lfg_posts (user_id, author_name, game, title, tags, slots, expires_at)
+      values (uid(w), '', repeat('g', 5000), 'open', array(select repeat('t', 5000) from generate_series(1, 50)), 5, now() + interval '1 hour');
+  end loop; end $$;
+select be('foe'), refused('an adult joining a minor''s lobby', format('select join_lfg(%L)', lobby('kid')));
+update profiles set age_bracket = '13_17';
+select ok('the age group cannot be changed', (select age_bracket = '18_plus' from profiles));
+select be('kid2'), ok('two minors can share a lobby', exists (select 1 from join_lfg(lobby('kid'))));
+select be('foe'), ok('two adults can share a lobby', exists (select 1 from join_lfg(lobby('host'))));
+select set_ready(lobby('host')), be('host'), set_ready(lobby('host'));
+select be('foe'), ok('ready swaps handles', squad_room(lobby('host'))::text like '%host_real%');
+select be('host'); insert into blocks (blocker_id, blocked_id) values (uid('host'), uid('foe'));
+select be('foe'), ok('a block hides them again', squad_room(lobby('host'))::text not like '%host_real%');
+select leave_squad(lobby('host'));
+select refused('joining the lobby of someone who blocked you', format('select join_lfg(%L)', lobby('host')));
+
+-- text sent past the forms
+select ok('a lobby stays small', (select length(game) = 40 and cardinality(tags) = 6 and length(tags[1]) = 40 from lfg_posts where id = lobby('host')));
+update profiles set name = repeat('n', 9999), avatar = repeat('a', 9999), games = array[array_fill('g'::text, array[999])], quests = jsonb_build_object('x', repeat('q', 9999));
+select ok('a card stays small', (select pg_column_size(p) < 1000 and cardinality(games) = 6 from profiles p));
+insert into missions (user_id, author_name, game, goal, description) values (uid('foe'), '', repeat('g', 9999), repeat('g', 9999), repeat('d', 9999));
+select ok('a mission stays small', (select length(game) + length(goal) + length(description) = 310 from missions where user_id = uid('foe')));
+select refused('a slur in a tag', format($$insert into lfg_posts (user_id, author_name, game, title, tags, expires_at) values (%L, '', 'CS2', 'x', '{"fuck you"}', now())$$, uid('foe')));
+select refused('a slur on a card', $$update profiles set games = '{"fuck you"}'$$);
+select refused('an endorsement in your own words', format($$insert into endorsements (from_user, to_user, trait) values (%L, %L, 'idiot')$$, uid('foe'), uid('host')));
+reset role; update profiles set banned_until = now() + interval '1 day' where id = uid('foe'); set role authenticated;
+select refused('deleting your account to lose a ban', 'select delete_my_account()');
+
 -- things that must still work
 select be('ann');
 insert into tournaments (game, name, starts_at) select 'CS2', 'Cup', now() where false;

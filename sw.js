@@ -1,5 +1,5 @@
-const CACHE = 'playra-v24';
-const SHELL = ['./', './index.html', './css/styles.css', './js/config.js', './js/backend.js', './js/app.js', './manifest.json', './icon.svg', './terms.html', './privacy.html', './legal.css', './assets/archivo.woff2', './js/stage.js', './js/vendor/three.module.min.js', './assets/photos/arena.webp', './assets/photos/arena-depth.webp'];
+const CACHE = 'playra-v25';
+const SHELL = ['./', './index.html', './css/styles.css', './js/config.js', './js/backend.js', './js/app.js', './manifest.json', './icon.svg', './terms.html', './privacy.html', './legal.css', './assets/archivo.woff2', './js/stage.js', './js/vendor/supabase.min.js', './js/vendor/three.module.min.js', './assets/photos/arena.webp', './assets/photos/arena-depth.webp'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));

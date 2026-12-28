@@ -474,11 +474,12 @@ async function downloadMyData(){
 async function confirmDeleteAccount(){
   if(!confirm('Delete your PLAYRA account?\n\nThis permanently removes your profile, posts, missions, squad history and endorsements. It cannot be undone.')) return;
   if(prompt('Type DELETE to confirm') !== 'DELETE') return toast('Cancelled','Account not deleted');
-  if(await Backend.deleteMyAccount()){
+  const gone = await Backend.deleteMyAccount();
+  if(gone===true){
     try{ localStorage.removeItem(STORAGE_KEY); }catch(e){}
     alert('Your account has been deleted.');
     location.reload();
-  } else toast('Could not delete','Try again in a moment','err');
+  } else toast('Could not delete', gone==='banned' ? 'Your account is suspended. Contact us from the privacy page' : 'Try again in a moment','err');
 }
 
 /* ================= SOCIAL GRAPH =================
@@ -744,6 +745,7 @@ async function joinSquad(p){
   if(isLive(p)){
     const updated = await Backend.joinLfgPost(p.id);
     if(updated==='seated'){ setSeat(await Backend.fetchMySeat()); if(seatTaken(p)) return; }
+    if(updated==='refused'){ LFG = LFG.filter(x=>x.id!==p.id); renderLfg(); return toast('That lobby is not open to you','Pick another one','err'); }
     if(!updated?.id) return toast('That seat just went','Pick another lobby','err');
     updateLfgPost(updated); Object.assign(p, updated);
   } else {
@@ -1346,6 +1348,7 @@ function onboardOpen(edit=false){
   });
   // age assurance: a self-declared bracket, mirrored by a server-side trigger
   // that refuses under_13 outright, so deleting this UI does not get you in
+  $('ageLabel').hidden = $('agePick').hidden = !!(edit && S.ageBracket);   // answered once, the database keeps the first answer
   $('agePick').innerHTML='';
   [['13_17','13–17'],['18_plus','18 or older']].forEach(([val,label])=>{
     const c=el(`<button class="chip ${S.ageBracket===val?'sel':''}" role="radio" aria-checked="${S.ageBracket===val}">${label}</button>`);
@@ -1385,8 +1388,8 @@ $('obNext').onclick=()=>{
   renderHubs(); renderDeck();
   unlockAch('first','First Link');
   saveState();
-  if(isSignedIn()) syncProfileNow().then(loadPlayers);   // who you can meet depends on the saved card
-  takePendingSeat();
+  if(isSignedIn()) syncProfileNow().then(()=>{ loadPlayers(); takePendingSeat(); });   // who you can meet depends on the saved card
+  else takePendingSeat();
 };
 
 /* ================= MOOD ================= */
